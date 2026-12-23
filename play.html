@@ -7593,22 +7593,22 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   const TAU = Math.PI * 2;
-  const ISLAND_RADIUS = 30;
-  const GRASS_RADIUS = 28;
+  const ISLAND_RADIUS = 150;
+  const GRASS_RADIUS = 148;
   const PLAY_RADIUS = ISLAND_RADIUS - 0.7;
   const GRAVITY = 16;
   const JUMP_VY = 6.2;
-  const ROLL_DURATION = 0.72;
+  const ROLL_DURATION = 0.85;
   const PUNCH_DURATION = 0.5;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9cc7e0);
-  scene.fog = new THREE.Fog(0x9cc7e0, 45, 160);
+  scene.fog = new THREE.Fog(0x9cc7e0, 60, 450);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
   const clock = new THREE.Clock();
   const keys = Object.create(null);
   const boxes = [];
@@ -7625,7 +7625,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   scene.add(sun);
 
   const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(600, 600),
+    new THREE.PlaneGeometry(1200, 1200),
     new THREE.MeshStandardMaterial({ color: 0x2e7d9a, roughness: 0.35, metalness: 0.1 })
   );
   ocean.rotation.x = -Math.PI / 2;
@@ -7673,6 +7673,14 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     addBox(-16, 14, 2, 2, 2, 0x767d86);
     addBox(20, 2, 2.6, 2.2, 1.1, 0x8a8f98);
     addBox(-20, -14, 3, 2, 1.2, 0x767d86);
+    addBox(45, -30, 3, 2.4, 1.2, 0x8a8f98);
+    addBox(-55, 40, 2.6, 2.6, 2, 0x767d86);
+    addBox(70, 55, 3.2, 2, 1.1, 0x8a8f98);
+    addBox(-75, -60, 2.8, 2.8, 1.2, 0x767d86);
+    addBox(30, 75, 2.2, 2.2, 1.15, 0x8a8f98);
+    addBox(-35, -70, 3, 2, 2, 0x767d86);
+    addBox(90, -20, 2.4, 2.4, 1.2, 0x8a8f98);
+    addBox(-90, 25, 2.6, 2, 1.1, 0x767d86);
   }
 
   const player = {
@@ -8168,9 +8176,9 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
 
   const punchKeys = [
     { t: 0, armRX: 0, armRY: 0, armRZ: 0, shoulderRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 },
-    { t: 0.16, armRX: 1.021, armRY: 0.398, armRZ: -0.728, shoulderRX: -0.475, elbowRX: 0.312, armLX: -0.45, twistY: 0.5, spine1X: -0.1, legRX: 0.18 },
-    { t: 0.26, armRX: -0.031, armRY: -0.146, armRZ: -0.762, shoulderRX: -0.518, elbowRX: 0.2, armLX: 0.3, twistY: -0.83, spine1X: 0.25, legRX: -0.3 },
-    { t: 0.34, armRX: -0.029, armRY: -0.134, armRZ: -0.701, shoulderRX: -0.477, elbowRX: 0.184, armLX: 0.276, twistY: -0.764, spine1X: 0.23, legRX: -0.276 },
+    { t: 0.16, armRX: 0.95, armRY: 0.319, armRZ: -0.595, shoulderRX: -0.554, elbowRX: 0.299, armLX: -0.45, twistY: 0.5, spine1X: -0.1, legRX: 0.18 },
+    { t: 0.26, armRX: -0.834, armRY: -0.139, armRZ: -0.161, shoulderRX: 0.598, elbowRX: 0.32, armLX: 0.3, twistY: -0.695, spine1X: -0.183, legRX: -0.3 },
+    { t: 0.34, armRX: -0.767, armRY: -0.128, armRZ: -0.148, shoulderRX: 0.55, elbowRX: 0.294, armLX: 0.276, twistY: -0.639, spine1X: -0.168, legRX: -0.276 },
     { t: PUNCH_DURATION, armRX: 0, armRY: 0, armRZ: 0, shoulderRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 }
   ];
   const smoothstep = (x) => x * x * (3 - 2 * x);
@@ -8260,20 +8268,20 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
 
     if (player.rolling) {
       const progress = 1 - Math.max(0, player.rollTimer) / ROLL_DURATION;
-      bodyRoll = progress * TAU;
-      targetPose.rootX = 0.2;
-      targetPose.spine1X = 0.35;
-      targetPose.spine2X = 0.25;
-      targetPose.spine3X = 0.15;
-      targetPose.legLX = -1.1;
-      targetPose.legRX = -1.1;
-      targetPose.kneeLX = 1.7;
-      targetPose.kneeRX = 1.7;
-      targetPose.armLX = -0.9;
-      targetPose.armRX = -0.9;
-      targetPose.elbowLX = -1.3;
-      targetPose.elbowRX = -1.3;
-      targetPose.neckX = 0.3;
+      bodyRoll = smoothstep(progress) * TAU;
+      targetPose.rootX = 0.35;
+      targetPose.spine1X = 0.45;
+      targetPose.spine2X = 0.35;
+      targetPose.spine3X = 0.25;
+      targetPose.legLX = -1.25;
+      targetPose.legRX = -1.25;
+      targetPose.kneeLX = 1.9;
+      targetPose.kneeRX = 1.9;
+      targetPose.armLX = -1;
+      targetPose.armRX = -1;
+      targetPose.elbowLX = -1.45;
+      targetPose.elbowRX = -1.45;
+      targetPose.neckX = 0.4;
       targetPose.bodyY = 0;
     } else if (player.punchTimer > 0) {
       const elapsed = PUNCH_DURATION - player.punchTimer;
@@ -8326,7 +8334,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   // CPU skinning: standing pose and fully tucked roll pose. The somersault pivots
   // around these points so the body spins in place instead of orbiting.
   const ROLL_PIVOT_STANDING = new THREE.Vector3(0.031, 0.9949, -0.0223);
-  const ROLL_PIVOT_TUCKED = new THREE.Vector3(-0.0201, 0.7674, 0.7591);
+  const ROLL_PIVOT_TUCKED = new THREE.Vector3(-0.0146, 0.436, 0.9134);
   const rollPivot = new THREE.Vector3();
   const rollQuaternion = new THREE.Quaternion();
   const rollEuler = new THREE.Euler();
@@ -8337,7 +8345,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
 
   function updatePlayerVisual(dt) {
     computeTargetPose(dt);
-    const rate = player.rolling ? 25 : player.punchTimer > 0 ? 22 : 10;
+    const rate = player.rolling ? 14 : player.punchTimer > 0 ? 32 : 10;
     const blend = 1 - Math.exp(-dt * rate);
     for (const key of POSE_KEYS) {
       currentPose[key] += (targetPose[key] - currentPose[key]) * blend;
@@ -8346,7 +8354,8 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     if (!player.model) {
       return;
     }
-    const tuck = player.rolling ? clamp(currentPose.kneeLX / 1.7, 0, 1) : 0;
+    const tuck = player.rolling ? clamp(currentPose.kneeLX / 1.9, 0, 1) : 0;
+    const rollLift = 0.12 * tuck;
     rollPivot.copy(ROLL_PIVOT_STANDING).lerp(ROLL_PIVOT_TUCKED, tuck);
     rollEuler.set(bodyRoll, player.facing, 0, 'YXZ');
     rollQuaternion.setFromEuler(rollEuler);
@@ -8355,7 +8364,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     pivotRotated.copy(rollPivot).applyQuaternion(rollQuaternion);
     player.model.position.set(
       player.position.x + pivotYawed.x - pivotRotated.x,
-      player.position.y + pivotYawed.y - pivotRotated.y + currentPose.bodyY,
+      player.position.y + pivotYawed.y - pivotRotated.y + currentPose.bodyY + rollLift,
       player.position.z + pivotYawed.z - pivotRotated.z
     );
     player.model.quaternion.copy(rollQuaternion);
@@ -8391,7 +8400,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
     const range = 1.3;
     const halfAngle = 0.55;
-    const y = player.position.y + 0.67;
+    const y = player.position.y + 0.9;
     const center = new THREE.Vector3(player.position.x, y, player.position.z);
     const arc = [];
     for (let index = 0; index <= 20; index += 1) {
