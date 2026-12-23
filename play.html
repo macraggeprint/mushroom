@@ -7593,21 +7593,21 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   const TAU = Math.PI * 2;
-  const MAP_SIZE = 24;
-  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
+  let playRadius = 11.1;
+  let groundObstacle = null;
   const GRAVITY = 16;
   const JUMP_VY = 6.2;
   const ROLL_DURATION = 0.85;
   const PUNCH_DURATION = 0.5;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9cc7e0);
-  scene.fog = new THREE.Fog(0x9cc7e0, 25, 90);
+  scene.fog = new THREE.Fog(0x9cc7e0, 40, 220);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
   const clock = new THREE.Clock();
   const keys = Object.create(null);
   const boxes = [];
@@ -7623,20 +7623,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   sun.shadow.camera.bottom = -20;
   scene.add(sun);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(70, 70),
-    new THREE.MeshStandardMaterial({ color: 0x34473f, roughness: 1 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.03;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  const grid = new THREE.GridHelper(MAP_SIZE, 12, 0xa4c49d, 0x52705a);
-  grid.position.y = 0.01;
-  grid.material.transparent = true;
-  grid.material.opacity = 0.22;
-  scene.add(grid);
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const angleDelta = (target, current) => Math.atan2(Math.sin(target - current), Math.cos(target - current));
@@ -7654,17 +7640,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     helper.visible = false;
     scene.add(helper);
     boxes.push({ x, z, w, d, h, mesh, helper });
-  }
-
-  function createMap() {
-    addBox(0, -MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
-    addBox(0, MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
-    addBox(-MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
-    addBox(MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
-    addBox(-4, -1, 2.4, 1.6, 1.15, 0x68717a);
-    addBox(4, 2, 1.8, 1.8, 2.1, 0x59636e);
-    addBox(5, -5, 2.8, 1.4, 1.2, 0x707780);
-    addBox(-6, 6, 2, 2, 2, 0x59636e);
   }
 
   const player = {
@@ -7692,13 +7667,9 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     rig: null
   };
 
-  // Scenery only: no enemies for now. The watcher model is static decor.
+  // The Watcher diorama IS the ground and the decor. Nothing else in the scene.
   const decor = {
     name: 'Sea Keep Lonely Watcher',
-    type: 'watcher',
-    position: new THREE.Vector3(0, 0, 6),
-    facing: Math.PI,
-    height: 2.1,
     model: null,
     loaded: false
   };
@@ -7917,19 +7888,76 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
   }
 
-  function placeDecor() {
-    if (!decor.model) {
+  function fallbackGround() {
+    removeModel(decor);
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(playRadius, 48),
+      new THREE.MeshStandardMaterial({ color: 0x34473f, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+    decor.model = ground;
+    decor.loaded = true;
+  }
+
+  function setupGroundDecor(model) {
+    let sea = null;
+    const keepOutMeshes = [];
+    model.traverse((object) => {
+      if (object.name === 'Sky' || object.name === 'Sky_Sky_0') {
+        object.visible = false;
+      }
+      if (!object.isMesh) {
+        return;
+      }
+      if (object.name === 'Sea_Sea_0') {
+        sea = object;
+      }
+      if (object.name.startsWith('Fortress_Fortress') || object.name.startsWith('Fortress_Environment')) {
+        keepOutMeshes.push(object);
+      }
+    });
+    if (!sea) {
+      fallbackGround();
       return;
     }
-    decor.model.position.copy(decor.position);
-    decor.model.rotation.set(0, decor.facing, 0);
+    model.updateMatrixWorld(true);
+    let seaBox = new THREE.Box3().setFromObject(sea);
+    const seaSize = seaBox.getSize(new THREE.Vector3());
+    const scale = 90 / Math.max(seaSize.x, seaSize.z, 0.001);
+    model.scale.multiplyScalar(scale);
+    model.updateMatrixWorld(true);
+    seaBox = new THREE.Box3().setFromObject(sea);
+    const center = seaBox.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= seaBox.max.y;
+    model.updateMatrixWorld(true);
+    scene.add(model);
+    decor.model = model;
+    playRadius = seaBox.getSize(new THREE.Vector3()).x * 0.5 * 0.85;
+    const keepOutBox = new THREE.Box3();
+    for (const mesh of keepOutMeshes) {
+      keepOutBox.expandByObject(mesh);
+    }
+    if (!keepOutBox.isEmpty()) {
+      const keepCenter = keepOutBox.getCenter(new THREE.Vector3());
+      const keepSize = keepOutBox.getSize(new THREE.Vector3());
+      groundObstacle = {
+        x: keepCenter.x,
+        z: keepCenter.z,
+        radius: Math.max(keepSize.x, keepSize.z) * 0.5 + 2
+      };
+    }
+    player.spawn.set(0, 0, -playRadius * 0.85);
+    player.position.copy(player.spawn);
+    decor.loaded = true;
   }
 
   function loadModels() {
     if (!THREE.FBXLoader || !THREE.GLTFLoader) {
       attachFallback(player);
-      attachFallback(decor);
-      placeDecor();
+      fallbackGround();
       updateStatus('Loaders 3D absents — modèles de repli affichés');
       return;
     }
@@ -7958,15 +7986,13 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     new THREE.GLTFLoader().load(
       data.watcher || 'assets/sea_keep_lonely_watcher.glb',
       (gltf) => {
-        prepareModel(decor, gltf.scene, null, false);
-        placeDecor();
+        setupGroundDecor(gltf.scene);
         updateStatus();
       },
       undefined,
       () => {
-        attachFallback(decor);
-        placeDecor();
-        updateStatus('GLB indisponible — décor de repli affiché');
+        fallbackGround();
+        updateStatus('GLB indisponible — sol de repli affiché');
       }
     );
   }
@@ -8011,11 +8037,23 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   function moveEntity(entity, dx, dz) {
-    entity.position.x = clamp(entity.position.x + dx, -MAP_LIMIT, MAP_LIMIT);
-    for (const box of boxes) {
-      resolveCircleBox(entity, box);
+    entity.position.x += dx;
+    entity.position.z += dz;
+    const distance = Math.hypot(entity.position.x, entity.position.z);
+    if (distance > playRadius) {
+      entity.position.x = (entity.position.x / distance) * playRadius;
+      entity.position.z = (entity.position.z / distance) * playRadius;
     }
-    entity.position.z = clamp(entity.position.z + dz, -MAP_LIMIT, MAP_LIMIT);
+    if (entity === player && groundObstacle) {
+      const ox = entity.position.x - groundObstacle.x;
+      const oz = entity.position.z - groundObstacle.z;
+      const od = Math.hypot(ox, oz);
+      const minDistance = groundObstacle.radius + entity.radius;
+      if (od < minDistance && od > 0.0001) {
+        entity.position.x = groundObstacle.x + (ox / od) * minDistance;
+        entity.position.z = groundObstacle.z + (oz / od) * minDistance;
+      }
+    }
     for (const box of boxes) {
       resolveCircleBox(entity, box);
     }
@@ -8530,7 +8568,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   });
   restartButton.addEventListener('click', resetGame);
 
-  createMap();
   resetGame();
   resize();
   animate();
@@ -8539,8 +8576,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   } catch (error) {
     console.error(error);
     attachFallback(player);
-    attachFallback(decor);
-    placeDecor();
+    fallbackGround();
     updateStatus('Modèles de repli affichés');
   }
 })();
