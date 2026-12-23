@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Elodria — Le Champignon</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game" aria-label="Jeu du champignon en troisième personne"></canvas>
+  <section id="hud" aria-live="polite">
+    <div class="panel status-panel">
+      <div class="status-label">Champignon <span id="health-text">100 PV</span></div>
+      <div class="health-track"><div id="health-bar"></div></div>
+      <div id="enemy-status" class="enemy-status"></div>
+    </div>
+    <div class="panel controls-panel">
+      <strong>Commandes</strong>
+      <span>WASD / flèches : se déplacer</span>
+      <span>Souris ou Q/E : orienter la caméra</span>
+      <span>Clic ou espace : attaquer</span>
+      <span>H : hitboxes · R : recommencer</span>
+    </div>
+  </section>
+  <button id="restart" type="button">Recommencer</button>
+  <div id="message" role="status" hidden></div>
+  <script src="game.js"></script>
+</body>
+</html>
