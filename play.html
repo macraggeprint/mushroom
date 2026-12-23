@@ -7593,22 +7593,21 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   const TAU = Math.PI * 2;
-  const ISLAND_RADIUS = 150;
-  const GRASS_RADIUS = 148;
-  const PLAY_RADIUS = ISLAND_RADIUS - 0.7;
+  const MAP_SIZE = 24;
+  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
   const GRAVITY = 16;
   const JUMP_VY = 6.2;
   const ROLL_DURATION = 0.85;
   const PUNCH_DURATION = 0.5;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9cc7e0);
-  scene.fog = new THREE.Fog(0x9cc7e0, 60, 450);
+  scene.fog = new THREE.Fog(0x9cc7e0, 25, 90);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
   const clock = new THREE.Clock();
   const keys = Object.create(null);
   const boxes = [];
@@ -7624,29 +7623,20 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   sun.shadow.camera.bottom = -20;
   scene.add(sun);
 
-  const ocean = new THREE.Mesh(
-    new THREE.PlaneGeometry(1200, 1200),
-    new THREE.MeshStandardMaterial({ color: 0x2e7d9a, roughness: 0.35, metalness: 0.1 })
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(70, 70),
+    new THREE.MeshStandardMaterial({ color: 0x34473f, roughness: 1 })
   );
-  ocean.rotation.x = -Math.PI / 2;
-  ocean.position.y = -0.45;
-  scene.add(ocean);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.03;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
-  const islandBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(ISLAND_RADIUS, ISLAND_RADIUS - 1.2, 2.4, 64),
-    new THREE.MeshStandardMaterial({ color: 0xd9c08a, roughness: 1 })
-  );
-  islandBase.position.y = -1.2;
-  islandBase.receiveShadow = true;
-  scene.add(islandBase);
-
-  const islandTop = new THREE.Mesh(
-    new THREE.CylinderGeometry(GRASS_RADIUS, GRASS_RADIUS, 0.1, 64),
-    new THREE.MeshStandardMaterial({ color: 0x5d8a54, roughness: 1 })
-  );
-  islandTop.position.y = -0.045;
-  islandTop.receiveShadow = true;
-  scene.add(islandTop);
+  const grid = new THREE.GridHelper(MAP_SIZE, 12, 0xa4c49d, 0x52705a);
+  grid.position.y = 0.01;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.22;
+  scene.add(grid);
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const angleDelta = (target, current) => Math.atan2(Math.sin(target - current), Math.cos(target - current));
@@ -7667,20 +7657,14 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   function createMap() {
-    addBox(-10, -6, 2.4, 1.6, 1.15, 0x8a8f98);
-    addBox(12, 8, 1.8, 1.8, 2.1, 0x767d86);
-    addBox(14, -12, 2.8, 1.4, 1.2, 0x8a8f98);
-    addBox(-16, 14, 2, 2, 2, 0x767d86);
-    addBox(20, 2, 2.6, 2.2, 1.1, 0x8a8f98);
-    addBox(-20, -14, 3, 2, 1.2, 0x767d86);
-    addBox(45, -30, 3, 2.4, 1.2, 0x8a8f98);
-    addBox(-55, 40, 2.6, 2.6, 2, 0x767d86);
-    addBox(70, 55, 3.2, 2, 1.1, 0x8a8f98);
-    addBox(-75, -60, 2.8, 2.8, 1.2, 0x767d86);
-    addBox(30, 75, 2.2, 2.2, 1.15, 0x8a8f98);
-    addBox(-35, -70, 3, 2, 2, 0x767d86);
-    addBox(90, -20, 2.4, 2.4, 1.2, 0x8a8f98);
-    addBox(-90, 25, 2.6, 2, 1.1, 0x767d86);
+    addBox(0, -MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
+    addBox(0, MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
+    addBox(-MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
+    addBox(MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
+    addBox(-4, -1, 2.4, 1.6, 1.15, 0x68717a);
+    addBox(4, 2, 1.8, 1.8, 2.1, 0x59636e);
+    addBox(5, -5, 2.8, 1.4, 1.2, 0x707780);
+    addBox(-6, 6, 2, 2, 2, 0x59636e);
   }
 
   const player = {
@@ -7759,7 +7743,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
     const ready = player.loaded && decor.loaded;
     status.textContent = ready
-      ? 'Île prête — WASD bouger · Clic/J poing · Espace saut · Maj roulade'
+      ? 'Jeu prêt — WASD bouger · Clic/J poing · Espace saut · Maj roulade'
       : 'Chargement des modèles 3D…';
   }
 
@@ -8026,22 +8010,12 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
   }
 
-  function clampToIsland(entity) {
-    const distance = Math.hypot(entity.position.x, entity.position.z);
-    if (distance > PLAY_RADIUS) {
-      entity.position.x = (entity.position.x / distance) * PLAY_RADIUS;
-      entity.position.z = (entity.position.z / distance) * PLAY_RADIUS;
-    }
-  }
-
   function moveEntity(entity, dx, dz) {
-    entity.position.x += dx;
-    clampToIsland(entity);
+    entity.position.x = clamp(entity.position.x + dx, -MAP_LIMIT, MAP_LIMIT);
     for (const box of boxes) {
       resolveCircleBox(entity, box);
     }
-    entity.position.z += dz;
-    clampToIsland(entity);
+    entity.position.z = clamp(entity.position.z + dz, -MAP_LIMIT, MAP_LIMIT);
     for (const box of boxes) {
       resolveCircleBox(entity, box);
     }
