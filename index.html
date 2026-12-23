@@ -14,21 +14,25 @@
       <div class="health-track"><div id="health-bar"></div></div>
       <div id="enemy-status" class="enemy-status">Chargement des modèles…</div>
     </div>
-    <div class="panel controls-panel">
-      <strong>Commandes</strong>
-      <span>WASD / flèches : se déplacer</span>
-      <span>Souris ou Q/E : orienter la caméra</span>
-      <span>Clic ou espace : attaquer</span>
-      <span>H : hitboxes · R : recommencer</span>
-    </div>
   </section>
+  <div id="commands" class="panel controls-panel" aria-label="Commandes du jeu">
+    <strong>Commandes</strong>
+    <span>WASD / flèches : se déplacer</span>
+    <span>Souris ou Q/E : orienter la caméra</span>
+    <span>Clic ou Espace : attaquer</span>
+    <span>H : hitboxes · R : recommencer</span>
+    <span>Serveur local : python3 -m http.server 8000</span>
+  </div>
   <button id="restart" type="button">Recommencer</button>
   <div id="message" role="status" hidden></div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+  <noscript>
+    <div id="noscript">Active JavaScript pour lancer le jeu. Commandes : WASD pour marcher, clic ou Espace pour attaquer.</div>
+  </noscript>
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/fflate.min.js"></script>
+  <script src="vendor/FBXLoader.js"></script>
+  <script src="vendor/GLTFLoader.js"></script>
+  <script src="vendor/SkeletonUtils.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

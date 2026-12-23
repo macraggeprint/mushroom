@@ -933,7 +933,15 @@
 
   createMap();
   resetGame();
-  loadModels();
   resize();
   animate();
+  try {
+    loadModels();
+  } catch (error) {
+    console.error('Initialisation des modèles impossible', error);
+    attachFallback(player, 'player');
+    attachFallback(truffle, 'truffle');
+    attachFallback(watcher, 'watcher');
+    updateHud();
+  }
 })();

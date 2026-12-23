@@ -4,7 +4,7 @@ Petit jeu HTML 3D avec un champignon en troisième personne, deux adversaires, d
 
 ## Lancer
 
-Three.js r128 et les loaders sont chargés depuis des CDN : une connexion Internet est nécessaire.
+Three.js r128 et les loaders sont inclus localement dans `vendor/` : aucune connexion Internet n’est nécessaire pour le jeu.
 
 ```bash
 python3 -m http.server 8000
@@ -28,4 +28,4 @@ Les modèles proviennent du dépôt [macraggeprint-eldoria](https://github.com/m
 
 - `truffle-man.zip` : `Shroom.fbx` et ses textures, extraits dans `assets/truffle-man/`.
 - `sea_keep_lonely_watcher.glb` : Sea Keep “Lonely Watcher” d’Artjoms Horosilovs, sous licence [CC-BY-NC-SA-4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/). Source : [Sketchfab](https://sketchfab.com/3d-models/sea-keep-lonely-watcher-09a15a0c14cb4accaf060a92bc70413d).
-- Three.js r128 et les loaders examples : licence MIT.
+- Three.js r128, les loaders examples et fflate : fichiers locaux dans `vendor/`, licences MIT.
