@@ -17,6 +17,6 @@ Fichiers extraits de `truffle-man.zip` dans le dépôt [macraggeprint-eldoria](h
 
 ## Three.js
 
-Three.js r128, FBXLoader, GLTFLoader, SkeletonUtils et fflate sont inclus localement dans `vendor/`.
+Three.js r128, FBXLoader, GLTFLoader et fflate sont inclus localement dans `vendor/`.
 
 Projet : https://threejs.org/ — licence MIT : https://github.com/mrdoob/three.js/blob/r128/LICENSE

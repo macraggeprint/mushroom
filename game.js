@@ -2,58 +2,59 @@
   'use strict';
 
   const canvas = document.getElementById('game');
-  const healthBar = document.getElementById('health-bar');
-  const healthText = document.getElementById('health-text');
-  const enemyStatus = document.getElementById('enemy-status');
+  const status = document.getElementById('status');
   const message = document.getElementById('message');
   const restartButton = document.getElementById('restart');
 
-  if (!window.THREE) {
+  function showError(text) {
+    status.textContent = text;
     message.hidden = false;
-    message.textContent = 'Three.js n’a pas pu être chargé. Vérifie ta connexion puis recharge la page.';
+    message.textContent = text;
+  }
+
+  if (!window.THREE) {
+    showError('Three.js est introuvable. Vérifie le dossier vendor/.');
     return;
   }
 
   const THREE = window.THREE;
-  const TAU = Math.PI * 2;
-  const MAP_SIZE = 32;
-  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x182a38);
-  scene.fog = new THREE.Fog(0x35505a, 18, 48);
-
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   } catch (error) {
-    message.hidden = false;
-    message.textContent = 'WebGL est indisponible dans ce navigateur.';
+    showError('WebGL est indisponible dans ce navigateur.');
     return;
   }
+
+  const TAU = Math.PI * 2;
+  const MAP_SIZE = 24;
+  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x182a38);
+  scene.fog = new THREE.Fog(0x35505a, 16, 42);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
   const clock = new THREE.Clock();
   const keys = Object.create(null);
   const boxes = [];
-  const projectiles = [];
 
   scene.add(new THREE.HemisphereLight(0xc5e5ff, 0x26332d, 0.85));
   const sun = new THREE.DirectionalLight(0xffe0b0, 1.05);
   sun.position.set(-8, 16, -6);
-  sun.castShadow = true;
+  sun.castShadow = false;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -24;
-  sun.shadow.camera.right = 24;
-  sun.shadow.camera.top = 24;
-  sun.shadow.camera.bottom = -24;
+  sun.shadow.camera.left = -20;
+  sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20;
+  sun.shadow.camera.bottom = -20;
   scene.add(sun);
 
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
+    new THREE.PlaneGeometry(70, 70),
     new THREE.MeshStandardMaterial({ color: 0x34473f, roughness: 1 })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -61,7 +62,7 @@
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const grid = new THREE.GridHelper(MAP_SIZE, 16, 0xa4c49d, 0x52705a);
+  const grid = new THREE.GridHelper(MAP_SIZE, 12, 0xa4c49d, 0x52705a);
   grid.position.y = 0.01;
   grid.material.transparent = true;
   grid.material.opacity = 0.22;
@@ -90,84 +91,55 @@
     addBox(0, MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
     addBox(-MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
     addBox(MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
-    addBox(-5, -2, 2.6, 1.8, 1.15, 0x68717a);
-    addBox(5, 2, 1.9, 1.9, 2.35, 0x59636e);
-    addBox(6, -7, 3.1, 1.5, 1.25, 0x707780);
-    addBox(-7, 7, 2.1, 2.1, 2.1, 0x59636e);
-    addBox(0, 11, 4.2, 1.3, 1.05, 0x68717a);
-    addBox(-9, -8, 1.5, 3.2, 1.5, 0x626d75);
+    addBox(-4, -1, 2.4, 1.6, 1.15, 0x68717a);
+    addBox(4, 2, 1.8, 1.8, 2.1, 0x59636e);
+    addBox(5, -5, 2.8, 1.4, 1.2, 0x707780);
+    addBox(-6, 6, 2, 2, 2, 0x59636e);
   }
 
-  function makePlayer() {
-    return {
-      position: new THREE.Vector3(0, 0, -10),
-      spawn: new THREE.Vector3(0, 0, -10),
-      radius: 0.45,
-      height: 1.8,
-      speed: 4.2,
-      health: 100,
-      maxHealth: 100,
-      facing: 0,
-      moving: false,
-      attackTimer: 0,
-      attackDuration: 0.32,
-      attackCooldown: 0,
-      attackId: 0,
-      invulnerable: 0,
-      model: null,
-      modelInner: null,
-      mixer: null,
-      idleAction: null,
-      runAction: null,
-      runWeight: 0,
-      hitbox: null
-    };
-  }
+  const player = {
+    position: new THREE.Vector3(0, 0, -4),
+    spawn: new THREE.Vector3(0, 0, -4),
+    radius: 0.45,
+    height: 1.8,
+    speed: 4,
+    facing: 0,
+    moving: false,
+    attackTimer: 0,
+    attackDuration: 0.32,
+    attackCooldown: 0,
+    model: null,
+    mixer: null,
+    action: null,
+    loaded: false,
+    hitbox: null
+  };
 
-  function makeEnemy(id, name, type, x, z, radius, height, speed, health, damage) {
-    return {
-      id,
-      name,
-      type,
-      position: new THREE.Vector3(x, 0, z),
-      spawn: new THREE.Vector3(x, 0, z),
-      radius,
-      height,
-      speed,
-      health,
-      maxHealth: health,
-      damage,
+  const targets = [
+    {
+      name: 'Sea Keep Lonely Watcher',
+      type: 'watcher',
+      position: new THREE.Vector3(0, 0, 1),
+      spawn: new THREE.Vector3(0, 0, 1),
+      radius: 1,
+      height: 2.1,
       facing: Math.PI,
-      attackCooldown: type === 'watcher' ? 1.2 : 0,
-      lastHitAttack: -1,
-      moving: false,
-      dead: false,
-      deathTimer: 0,
-      hover: 0,
-      hoverPhase: type === 'watcher' ? 1.7 : 0,
-      loaded: false,
       model: null,
-      modelInner: null,
       mixer: null,
-      idleAction: null,
-      runAction: null,
-      runWeight: 0,
+      action: null,
+      loaded: false,
+      hitFlash: 0,
+      hoverPhase: 1.7,
       hitbox: null
-    };
-  }
-
-  const player = makePlayer();
-  const truffle = makeEnemy('truffle', 'Truffle Man', 'truffle', 0, 5, 0.55, 1.65, 1.55, 60, 10);
-  const watcher = makeEnemy('watcher', 'Sea Keep Lonely Watcher', 'watcher', 8, 8, 0.62, 2.1, 1.25, 80, 8);
-  const enemies = [truffle, watcher];
+    }
+  ];
 
   let cameraYaw = 0;
   let cameraPitch = 0.48;
-  const cameraDistance = 8;
+  const cameraDistance = 7;
   let showHitboxes = false;
-  let gameOver = false;
-  let victory = false;
   let time = 0;
+  let statusTimer = 0;
   let drag = null;
 
   function makeCircleHitbox(radius, color) {
@@ -186,92 +158,55 @@
   }
 
   player.hitbox = makeCircleHitbox(player.radius, 0x68e7ff);
-  for (const enemy of enemies) {
-    enemy.hitbox = makeCircleHitbox(enemy.radius, 0xff6f61);
+  for (const target of targets) {
+    target.hitbox = makeCircleHitbox(target.radius, 0xff6f61);
   }
 
   const attackArc = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshBasicMaterial({
-      color: 0xffc65c,
-      transparent: true,
-      opacity: 0.22,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    })
+    new THREE.MeshBasicMaterial({ color: 0xffc65c, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
   );
   attackArc.visible = false;
   scene.add(attackArc);
 
-  function updateHud() {
-    const healthPercentage = clamp((player.health / player.maxHealth) * 100, 0, 100);
-    healthBar.style.width = `${healthPercentage}%`;
-    healthText.textContent = `${Math.ceil(player.health)} PV`;
-    enemyStatus.textContent = enemies
-      .map((enemy) => {
-        if (!enemy.loaded) {
-          return `${enemy.name} · chargement…`;
-        }
-        return `${enemy.name} · ${enemy.dead ? 'vaincu' : `${Math.ceil(enemy.health)} PV`}`;
-      })
-      .join(' · ');
+  function updateStatus(text = null) {
+    if (text) {
+      status.textContent = text;
+      return;
+    }
+    const ready = player.loaded && targets.every((target) => target.loaded);
+    status.textContent = ready ? 'Modèles 3D prêts — WASD pour bouger, clic pour attaquer' : 'Chargement des modèles 3D…';
   }
 
-  function showMessage(title, subtitle) {
-    message.replaceChildren();
-    message.append(document.createTextNode(title));
-    const small = document.createElement('small');
-    small.textContent = subtitle;
-    message.append(small);
-    message.hidden = false;
-  }
-
-  function removeEntityModel(entity) {
+  function removeModel(entity) {
     if (entity.model) {
       scene.remove(entity.model);
     }
     entity.model = null;
-    entity.modelInner = null;
     entity.mixer = null;
-    entity.idleAction = null;
-    entity.runAction = null;
+    entity.action = null;
   }
 
-  function attachFallback(entity, kind) {
-    removeEntityModel(entity);
+  function attachFallback(entity) {
+    removeModel(entity);
     const group = new THREE.Group();
-    if (kind === 'watcher') {
+    if (entity.type === 'watcher') {
       const body = new THREE.Mesh(
         new THREE.SphereGeometry(0.68, 16, 12),
-        new THREE.MeshStandardMaterial({ color: 0x4dbeb8, transparent: true, opacity: 0.9, roughness: 0.5 })
+        new THREE.MeshStandardMaterial({ color: 0x4dbeb8, transparent: true, opacity: 0.9 })
       );
       body.position.y = 1.25;
-      body.scale.y = 0.8;
       group.add(body);
-      const light = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 12, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffd58a })
-      );
-      light.position.y = 2;
-      group.add(light);
-      for (let index = -2; index <= 2; index += 1) {
-        const tentacle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.035, 0.055, 0.85, 6),
-          new THREE.MeshStandardMaterial({ color: 0x76dacd })
-        );
-        tentacle.position.set(index * 0.18, 0.48, 0);
-        group.add(tentacle);
-      }
     } else {
       const stem = new THREE.Mesh(
         new THREE.CylinderGeometry(0.28, 0.36, 0.85, 12),
-        new THREE.MeshStandardMaterial({ color: kind === 'truffle' ? 0xb99a72 : 0xf3ddba, roughness: 0.8 })
+        new THREE.MeshStandardMaterial({ color: entity === player ? 0xf3ddba : 0xb99a72 })
       );
       stem.position.y = 0.45;
       group.add(stem);
       const cap = new THREE.Mesh(
         new THREE.SphereGeometry(0.75, 16, 12),
-        new THREE.MeshStandardMaterial({ color: kind === 'truffle' ? 0x715238 : 0xb84e3f, roughness: 0.75 })
+        new THREE.MeshStandardMaterial({ color: entity === player ? 0xb84e3f : 0x715238 })
       );
       cap.position.y = 1.25;
       cap.scale.y = 0.55;
@@ -285,7 +220,6 @@
     });
     scene.add(group);
     entity.model = group;
-    entity.modelInner = group;
     entity.loaded = true;
   }
 
@@ -294,26 +228,18 @@
     if (!animations.length) {
       return;
     }
+    const clip = animations.reduce((longest, current) => current.duration > longest.duration ? current : longest, animations[0]);
     entity.mixer = new THREE.AnimationMixer(model);
-    const idleClip = animations.find((clip) => /idle/i.test(clip.name)) || animations[0];
-    const runClip = animations.find((clip) => /run|walk/i.test(clip.name)) || idleClip;
-    entity.idleAction = entity.mixer.clipAction(idleClip);
-    entity.idleAction.play();
-    if (runClip !== idleClip) {
-      entity.runAction = entity.mixer.clipAction(runClip);
-      entity.runAction.play();
-      entity.runAction.setEffectiveWeight(0);
-    }
+    entity.action = entity.mixer.clipAction(clip);
+    entity.action.play();
   }
 
-  function prepareModel(entity, model, kind, clips = null) {
-    removeEntityModel(entity);
+  function prepareModel(entity, model, clips = null) {
+    removeModel(entity);
     const container = new THREE.Group();
     container.add(model);
     scene.add(container);
     entity.model = container;
-    entity.modelInner = model;
-
     model.traverse((object) => {
       if (!object.isMesh) {
         return;
@@ -321,28 +247,19 @@
       object.castShadow = true;
       object.receiveShadow = true;
       object.frustumCulled = false;
-      const original = object.material;
-      const materials = Array.isArray(original) ? original : [original];
-      const prepared = materials.map((material) => {
-        if (!material) {
-          return material;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material && material.map) {
+          material.map.encoding = THREE.sRGBEncoding;
         }
-        const copy = kind === 'truffle' ? material.clone() : material;
-        if (copy.map) {
-          copy.map.encoding = THREE.sRGBEncoding;
-        }
-        if (kind === 'truffle' && copy.color) {
-          copy.color.lerp(new THREE.Color(0x8a5a3a), 0.35);
-        }
-        return copy;
-      });
-      object.material = Array.isArray(original) ? prepared : prepared[0];
+      }
     });
-
     model.updateMatrixWorld(true);
     let bounds = new THREE.Box3().setFromObject(model);
     const size = bounds.getSize(new THREE.Vector3());
-    const scale = entity.height / Math.max(size.y, 0.001);
+    const scale = entity.type === 'watcher'
+      ? entity.height / Math.max(size.x, size.y, size.z, 0.001)
+      : entity.height / Math.max(size.y, 0.001);
     model.scale.multiplyScalar(scale);
     model.updateMatrixWorld(true);
     bounds = new THREE.Box3().setFromObject(model);
@@ -352,53 +269,41 @@
   }
 
   function loadModels() {
+    if (!THREE.FBXLoader || !THREE.GLTFLoader) {
+      attachFallback(player);
+      for (const target of targets) {
+        attachFallback(target);
+      }
+      updateStatus('Loaders 3D absents — modèles de repli affichés');
+      return;
+    }
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       const file = url.split(/[\\/]/).pop();
-      if (file && /\.png$/i.test(file)) {
-        return `assets/truffle-man/textures/${file}`;
-      }
-      return url;
+      return file && /\.png$/i.test(file) ? `assets/truffle-man/textures/${file}` : url;
     });
-    if (!THREE.FBXLoader || !THREE.GLTFLoader) {
-      attachFallback(player, 'player');
-      attachFallback(truffle, 'truffle');
-      attachFallback(watcher, 'watcher');
-      updateHud();
-      return;
-    }
-    const fbxLoader = new THREE.FBXLoader(manager);
-    fbxLoader.load(
+    new THREE.FBXLoader(manager).load(
       'assets/truffle-man/source/Shroom.fbx',
       (model) => {
-        const enemyModel = THREE.SkeletonUtils ? THREE.SkeletonUtils.clone(model) : null;
-        prepareModel(player, model, 'player');
-        if (enemyModel) {
-          prepareModel(truffle, enemyModel, 'truffle', model.animations);
-        } else {
-          attachFallback(truffle, 'truffle');
-        }
-        updateHud();
+        prepareModel(player, model);
+        updateStatus();
       },
       undefined,
-      (error) => {
-        console.warn('Chargement du champignon FBX impossible', error);
-        attachFallback(player, 'player');
-        attachFallback(truffle, 'truffle');
-        updateHud();
+      () => {
+        attachFallback(player);
+        updateStatus('FBX indisponible — modèle de repli affiché');
       }
     );
     new THREE.GLTFLoader().load(
       'assets/sea_keep_lonely_watcher.glb',
       (gltf) => {
-        prepareModel(watcher, gltf.scene, 'watcher', gltf.animations);
-        updateHud();
+        prepareModel(targets[0], gltf.scene, gltf.animations);
+        updateStatus();
       },
       undefined,
-      (error) => {
-        console.warn('Chargement du Watcher GLB impossible', error);
-        attachFallback(watcher, 'watcher');
-        updateHud();
+      () => {
+        attachFallback(targets[0]);
+        updateStatus('GLB indisponible — modèle de repli affiché');
       }
     );
   }
@@ -448,60 +353,33 @@
     for (const box of boxes) {
       resolveCircleBox(entity, box);
     }
-    entity.position.x = clamp(entity.position.x, -MAP_LIMIT, MAP_LIMIT);
-    entity.position.z = clamp(entity.position.z, -MAP_LIMIT, MAP_LIMIT);
-  }
-
-  function damagePlayer(amount) {
-    if (player.invulnerable > 0 || gameOver) {
-      return;
-    }
-    player.health = Math.max(0, player.health - amount);
-    player.invulnerable = 0.65;
-    updateHud();
-    if (player.health === 0) {
-      gameOver = true;
-      showMessage('Le champignon est tombé', 'Appuie sur R ou clique sur Recommencer.');
-    }
   }
 
   function performAttack() {
-    if (gameOver || player.attackCooldown > 0) {
+    if (player.attackCooldown > 0) {
       return;
     }
     player.attackCooldown = 0.46;
     player.attackTimer = player.attackDuration;
-    player.attackId += 1;
     if (!player.moving) {
       player.facing = cameraYaw;
     }
-    const range = 2.25;
+    const range = 3;
     const halfAngle = Math.PI * 0.42;
-    for (const enemy of enemies) {
-      if (enemy.dead || enemy.lastHitAttack === player.attackId) {
-        continue;
-      }
-      const dx = enemy.position.x - player.position.x;
-      const dz = enemy.position.z - player.position.z;
+    for (const target of targets) {
+      const dx = target.position.x - player.position.x;
+      const dz = target.position.z - player.position.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > range + enemy.radius) {
+      if (distance > range + target.radius || Math.abs(angleDelta(Math.atan2(dx, dz), player.facing)) > halfAngle) {
         continue;
       }
-      const attackAngle = Math.atan2(dx, dz);
-      if (Math.abs(angleDelta(attackAngle, player.facing)) > halfAngle) {
-        continue;
-      }
-      enemy.health = Math.max(0, enemy.health - 20);
-      enemy.lastHitAttack = player.attackId;
+      target.hitFlash = 0.3;
       if (distance > 0.001) {
-        moveEntity(enemy, (dx / distance) * 0.35, (dz / distance) * 0.35);
+        moveEntity(target, (dx / distance) * 0.3, (dz / distance) * 0.3);
       }
-      if (enemy.health === 0) {
-        enemy.dead = true;
-        enemy.deathTimer = 0;
-      }
+      updateStatus(`Attaque : ${target.name} touché`);
+      statusTimer = 0.8;
     }
-    updateHud();
   }
 
   function updatePlayer(dt) {
@@ -530,227 +408,51 @@
     }
   }
 
-  function updateTruffle(enemy, dt, dx, dz, distance) {
-    enemy.moving = distance > 1.25;
-    if (distance > 1.25) {
-      moveEntity(enemy, (dx / distance) * enemy.speed * dt, (dz / distance) * enemy.speed * dt);
-    } else if (enemy.attackCooldown === 0) {
-      damagePlayer(enemy.damage);
-      enemy.attackCooldown = 1.15;
-    }
-    if (distance < 0.95) {
-      moveEntity(enemy, (-dx / distance) * 0.04, (-dz / distance) * 0.04);
-    }
-  }
-
-  function shootWatcherProjectile(enemy, dx, dz, distance) {
-    const directionX = dx / Math.max(distance, 0.001);
-    const directionZ = dz / Math.max(distance, 0.001);
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 12, 8),
-      new THREE.MeshBasicMaterial({ color: 0x8defff })
-    );
-    mesh.position.set(
-      enemy.position.x + directionX * 0.7,
-      1.15 + enemy.hover,
-      enemy.position.z + directionZ * 0.7
-    );
-    const hitbox = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0x8defff, wireframe: true, transparent: true, opacity: 0.8 })
-    );
-    hitbox.visible = showHitboxes;
-    mesh.add(hitbox);
-    scene.add(mesh);
-    projectiles.push({
-      mesh,
-      hitbox,
-      vx: directionX * 5.4,
-      vz: directionZ * 5.4,
-      radius: 0.18,
-      damage: enemy.damage,
-      life: 4
-    });
-  }
-
-  function updateWatcher(enemy, dt, dx, dz, distance) {
-    enemy.hover = Math.sin(time * 2.4 + enemy.hoverPhase) * 0.18;
-    let moveX = 0;
-    let moveZ = 0;
-    if (distance < 4) {
-      moveX = -dx / distance;
-      moveZ = -dz / distance;
-    } else if (distance > 7) {
-      moveX = dx / distance;
-      moveZ = dz / distance;
-    } else {
-      const direction = Math.sin(time * 0.7 + enemy.hoverPhase) > 0 ? 1 : -1;
-      moveX = (dz / distance) * direction;
-      moveZ = (-dx / distance) * direction;
-    }
-    enemy.moving = Math.hypot(moveX, moveZ) > 0.01;
-    if (enemy.moving) {
-      moveEntity(enemy, moveX * enemy.speed * dt, moveZ * enemy.speed * dt);
-    }
-    if (enemy.attackCooldown === 0 && distance < 13) {
-      shootWatcherProjectile(enemy, dx, dz, distance);
-      enemy.attackCooldown = 1.65;
-    }
-  }
-
-  function updateProjectiles(dt) {
-    for (let index = projectiles.length - 1; index >= 0; index -= 1) {
-      const projectile = projectiles[index];
-      projectile.life -= dt;
-      let dead = projectile.life <= 0;
-      const position = projectile.mesh.position;
-      const travel = Math.hypot(projectile.vx, projectile.vz) * dt;
-      const steps = Math.max(1, Math.ceil(travel / 0.12));
-      const stepDt = dt / steps;
-      for (let step = 0; step < steps && !dead; step += 1) {
-        position.x += projectile.vx * stepDt;
-        position.z += projectile.vz * stepDt;
-        if (Math.abs(position.x) > MAP_LIMIT || Math.abs(position.z) > MAP_LIMIT) {
-          dead = true;
-          break;
-        }
-        for (const box of boxes) {
-          if (position.y > box.h) {
-            continue;
-          }
-          const nearestX = clamp(position.x, box.x - box.w / 2, box.x + box.w / 2);
-          const nearestZ = clamp(position.z, box.z - box.d / 2, box.z + box.d / 2);
-          const dx = position.x - nearestX;
-          const dz = position.z - nearestZ;
-          if (dx * dx + dz * dz < projectile.radius * projectile.radius) {
-            dead = true;
-            break;
-          }
-        }
-        if (dead) {
-          break;
-        }
-        const playerDistance = Math.hypot(player.position.x - position.x, player.position.z - position.z);
-        if (playerDistance < player.radius + projectile.radius) {
-          damagePlayer(projectile.damage);
-          dead = true;
-        }
-      }
-      if (dead) {
-        scene.remove(projectile.mesh);
-        projectiles.splice(index, 1);
-      }
-    }
-  }
-
-  function separateEnemies() {
-    for (let firstIndex = 0; firstIndex < enemies.length; firstIndex += 1) {
-      for (let secondIndex = firstIndex + 1; secondIndex < enemies.length; secondIndex += 1) {
-        const first = enemies[firstIndex];
-        const second = enemies[secondIndex];
-        if (first.dead || second.dead) {
-          continue;
-        }
-        const dx = second.position.x - first.position.x;
-        const dz = second.position.z - first.position.z;
-        const distance = Math.hypot(dx, dz);
-        const minimumDistance = first.radius + second.radius;
-        if (distance > 0.001 && distance < minimumDistance) {
-          const push = (minimumDistance - distance) * 0.5;
-          moveEntity(first, (-dx / distance) * push, (-dz / distance) * push);
-          moveEntity(second, (dx / distance) * push, (dz / distance) * push);
-        }
-      }
-    }
-  }
-
-  function updateEnemies(dt) {
-    for (const enemy of enemies) {
-      if (enemy.dead) {
-        enemy.deathTimer += dt;
-        continue;
-      }
-      enemy.attackCooldown = Math.max(0, enemy.attackCooldown - dt);
-      let dx = player.position.x - enemy.position.x;
-      let dz = player.position.z - enemy.position.z;
-      let distance = Math.hypot(dx, dz);
-      if (distance < 0.001) {
-        dx = 0;
-        dz = 1;
-        distance = 0.001;
-      }
-      const targetFacing = Math.atan2(dx, dz);
-      enemy.facing += angleDelta(targetFacing, enemy.facing) * Math.min(1, dt * 8);
-      if (enemy.type === 'watcher') {
-        updateWatcher(enemy, dt, dx, dz, distance);
-      } else {
-        updateTruffle(enemy, dt, dx, dz, distance);
-      }
-    }
-    separateEnemies();
-    updateProjectiles(dt);
-    if (!victory && enemies.length > 0 && enemies.every((enemy) => enemy.dead)) {
-      victory = true;
-      showMessage('Zone nettoyée', 'Truffle Man et Sea Keep Lonely Watcher ont été vaincus. Tu peux explorer ou recommencer.');
-    }
-  }
-
   function update(dt) {
     time += dt;
     player.attackTimer = Math.max(0, player.attackTimer - dt);
     player.attackCooldown = Math.max(0, player.attackCooldown - dt);
-    player.invulnerable = Math.max(0, player.invulnerable - dt);
+    for (const target of targets) {
+      target.hitFlash = Math.max(0, target.hitFlash - dt);
+    }
+    if (statusTimer > 0) {
+      statusTimer -= dt;
+      if (statusTimer === 0) {
+        updateStatus();
+      }
+    }
     updatePlayer(dt);
-    updateEnemies(dt);
   }
 
   function updateMixer(entity, dt) {
-    if (!entity.mixer) {
+    if (!entity.mixer || !entity.action) {
       return;
     }
-    const target = entity.moving ? 1 : 0;
-    entity.runWeight += (target - entity.runWeight) * Math.min(1, dt * 8);
-    if (entity.runAction) {
-      if (entity.idleAction) {
-        entity.idleAction.setEffectiveWeight(1 - entity.runWeight);
-      }
-      entity.runAction.setEffectiveWeight(entity.runWeight);
-    } else if (entity.idleAction) {
-      entity.idleAction.setEffectiveWeight(1);
-      entity.idleAction.timeScale = entity.moving ? 1.35 : player.attackTimer > 0 && entity === player ? 1.8 : 0.8;
-    }
+    entity.action.timeScale = entity === player && entity.moving ? 1.35 : 0.9;
     entity.mixer.update(dt);
   }
 
   function updateVisuals(dt) {
-    const playerSwing = player.attackTimer > 0 ? Math.sin((1 - player.attackTimer / player.attackDuration) * Math.PI) : 0;
+    const swing = player.attackTimer > 0 ? Math.sin((1 - player.attackTimer / player.attackDuration) * Math.PI) : 0;
     if (player.model) {
-      const bob = player.moving ? Math.sin(time * 12) * 0.055 : Math.sin(time * 3) * 0.018;
+      const bob = player.moving ? Math.sin(time * 12) * 0.05 : Math.sin(time * 3) * 0.018;
       player.model.position.copy(player.position);
       player.model.position.y = bob;
-      player.model.position.x += Math.sin(player.facing) * playerSwing * 0.14;
-      player.model.position.z += Math.cos(player.facing) * playerSwing * 0.14;
-      player.model.rotation.set(0, player.facing, playerSwing * 0.08);
-      if (player.invulnerable > 0 && Math.floor(time * 18) % 2 === 0) {
-        player.model.visible = false;
-      } else {
-        player.model.visible = true;
-      }
+      player.model.position.x += Math.sin(player.facing) * swing * 0.14;
+      player.model.position.z += Math.cos(player.facing) * swing * 0.14;
+      player.model.rotation.set(0, player.facing, swing * 0.08);
     }
     updateMixer(player, dt);
 
-    for (const enemy of enemies) {
-      if (!enemy.model) {
+    for (const target of targets) {
+      if (!target.model) {
         continue;
       }
-      const bob = enemy.type === 'watcher' ? enemy.hover : enemy.moving && !enemy.dead ? Math.sin(time * 9 + 1) * 0.05 : 0;
-      enemy.model.position.copy(enemy.position);
-      enemy.model.position.y = bob;
-      enemy.model.rotation.set(0, enemy.facing, enemy.dead ? clamp(enemy.deathTimer * 2, 0, 1) * 1.2 : 0);
-      if (enemy.type === 'watcher' && !enemy.dead) {
-        enemy.model.rotation.y += Math.sin(time * 0.8 + enemy.hoverPhase) * 0.12;
-      }
-      updateMixer(enemy, dt);
+      const hover = target.type === 'watcher' ? Math.sin(time * 2.4 + target.hoverPhase) * 0.18 : 0;
+      target.model.position.copy(target.position);
+      target.model.position.y = hover + (target.type === 'truffle' ? Math.sin(time * 3) * 0.025 : 0);
+      target.model.rotation.set(0, target.facing, target.hitFlash > 0 ? Math.sin(time * 35) * 0.12 : 0);
+      updateMixer(target, dt);
     }
   }
 
@@ -761,7 +463,7 @@
       return;
     }
     const center = new THREE.Vector3(player.position.x, 0.08, player.position.z);
-    const range = 2.25;
+    const range = 3;
     const halfAngle = Math.PI * 0.42;
     const arc = [];
     for (let index = 0; index <= 20; index += 1) {
@@ -774,23 +476,21 @@
     }
     const vertices = [];
     for (let index = 0; index < arc.length - 1; index += 1) {
-      vertices.push(center.x, center.y, center.z);
-      vertices.push(arc[index].x, arc[index].y, arc[index].z);
-      vertices.push(arc[index + 1].x, arc[index + 1].y, arc[index + 1].z);
+      vertices.push(center.x, center.y, center.z, arc[index].x, arc[index].y, arc[index].z, arc[index + 1].x, arc[index + 1].y, arc[index + 1].z);
     }
     attackArc.geometry.dispose();
     attackArc.geometry = new THREE.BufferGeometry();
     attackArc.geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    attackArc.material.opacity = active ? 0.12 + Math.sin((1 - player.attackTimer / player.attackDuration) * Math.PI) * 0.18 : 0.07;
+    attackArc.material.opacity = active ? 0.3 : 0.07;
     attackArc.visible = true;
   }
 
   function updateHitboxes() {
     player.hitbox.visible = showHitboxes;
     player.hitbox.position.set(player.position.x, 0.09, player.position.z);
-    for (const enemy of enemies) {
-      enemy.hitbox.visible = showHitboxes && !enemy.dead;
-      enemy.hitbox.position.set(enemy.position.x, 0.09, enemy.position.z);
+    for (const target of targets) {
+      target.hitbox.visible = showHitboxes;
+      target.hitbox.position.set(target.position.x, 0.09, target.position.z);
     }
     for (const box of boxes) {
       box.helper.visible = showHitboxes;
@@ -798,17 +498,12 @@
         box.helper.update();
       }
     }
-    for (const projectile of projectiles) {
-      projectile.hitbox.visible = showHitboxes;
-    }
     updateAttackArc();
   }
 
   function updateCamera(dt) {
     const forward = new THREE.Vector3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
-    const target = player.position.clone()
-      .add(new THREE.Vector3(0, 1.15, 0))
-      .addScaledVector(forward, 1.15);
+    const target = player.position.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(forward, 1.15);
     const desired = target.clone().addScaledVector(forward, -cameraDistance * Math.cos(cameraPitch));
     desired.y = target.y + cameraDistance * Math.sin(cameraPitch);
     camera.position.lerp(desired, 1 - Math.pow(0.0001, dt));
@@ -817,39 +512,22 @@
 
   function resetGame() {
     player.position.copy(player.spawn);
-    player.health = player.maxHealth;
     player.facing = 0;
     player.moving = false;
     player.attackTimer = 0;
     player.attackCooldown = 0;
-    player.attackId = 0;
-    player.invulnerable = 0;
-    for (const enemy of enemies) {
-      enemy.position.copy(enemy.spawn);
-      enemy.health = enemy.maxHealth;
-      enemy.facing = Math.PI;
-      enemy.attackCooldown = enemy.type === 'watcher' ? 1.2 : 0;
-      enemy.lastHitAttack = -1;
-      enemy.moving = false;
-      enemy.dead = false;
-      enemy.deathTimer = 0;
-      enemy.hover = 0;
-      if (enemy.model) {
-        enemy.model.visible = true;
-      }
+    for (const target of targets) {
+      target.position.copy(target.spawn);
+      target.facing = Math.PI;
+      target.hitFlash = 0;
     }
-    for (const projectile of projectiles) {
-      scene.remove(projectile.mesh);
-    }
-    projectiles.length = 0;
     cameraYaw = 0;
     cameraPitch = 0.48;
     showHitboxes = false;
-    gameOver = false;
-    victory = false;
+    statusTimer = 0;
     time = 0;
     message.hidden = true;
-    updateHud();
+    updateStatus();
     updateCamera(1);
   }
 
@@ -865,9 +543,7 @@
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
-    if (!gameOver) {
-      update(dt);
-    }
+    update(dt);
     updateVisuals(dt);
     updateHitboxes();
     updateCamera(dt);
@@ -875,6 +551,10 @@
   }
 
   window.addEventListener('resize', resize);
+  window.addEventListener('error', (event) => {
+    console.error(event.error || event.message);
+    status.textContent = `Erreur : ${event.message}`;
+  });
   window.addEventListener('keydown', (event) => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
       event.preventDefault();
@@ -938,10 +618,11 @@
   try {
     loadModels();
   } catch (error) {
-    console.error('Initialisation des modèles impossible', error);
-    attachFallback(player, 'player');
-    attachFallback(truffle, 'truffle');
-    attachFallback(watcher, 'watcher');
-    updateHud();
+    console.error(error);
+    attachFallback(player);
+    for (const target of targets) {
+      attachFallback(target);
+    }
+    updateStatus('Modèles de repli affichés');
   }
 })();

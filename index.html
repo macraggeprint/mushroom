@@ -3,36 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Elodria — Le Champignon</title>
+  <title>Mushroom 3D</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Jeu 3D du champignon en troisième personne"></canvas>
-  <section id="hud" aria-live="polite">
-    <div class="panel status-panel">
-      <div class="status-label">Champignon <span id="health-text">100 PV</span></div>
-      <div class="health-track"><div id="health-bar"></div></div>
-      <div id="enemy-status" class="enemy-status">Chargement des modèles…</div>
-    </div>
-  </section>
-  <div id="commands" class="panel controls-panel" aria-label="Commandes du jeu">
+  <canvas id="game" aria-label="Jeu 3D du champignon"></canvas>
+  <div id="status" class="panel">Chargement des modèles 3D…</div>
+  <div id="commands" class="panel" aria-label="Commandes du jeu">
     <strong>Commandes</strong>
     <span>WASD / flèches : se déplacer</span>
-    <span>Souris ou Q/E : orienter la caméra</span>
+    <span>Souris ou Q/E : caméra</span>
     <span>Clic ou Espace : attaquer</span>
     <span>H : hitboxes · R : recommencer</span>
-    <span>Serveur local : python3 -m http.server 8000</span>
+    <span>Serveur : python3 -m http.server 8000</span>
   </div>
   <button id="restart" type="button">Recommencer</button>
   <div id="message" role="status" hidden></div>
-  <noscript>
-    <div id="noscript">Active JavaScript pour lancer le jeu. Commandes : WASD pour marcher, clic ou Espace pour attaquer.</div>
-  </noscript>
+  <noscript><div id="noscript">Active JavaScript pour lancer le jeu 3D.</div></noscript>
   <script src="vendor/three.min.js"></script>
   <script src="vendor/fflate.min.js"></script>
   <script src="vendor/FBXLoader.js"></script>
   <script src="vendor/GLTFLoader.js"></script>
-  <script src="vendor/SkeletonUtils.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

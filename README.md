@@ -1,31 +1,25 @@
-# Mushroom
+# Mushroom 3D
 
-Petit jeu HTML 3D avec un champignon en troisième personne, deux adversaires, des collisions et des hitboxes.
+Jeu minimaliste en HTML 3D : modèles Shroom et Sea Keep Lonely Watcher, animations, caméra de troisième personne, déplacement, attaque et hitboxes.
 
 ## Lancer
 
-Three.js r128 et les loaders sont inclus localement dans `vendor/` : aucune connexion Internet n’est nécessaire pour le jeu.
+Les bibliothèques sont incluses dans `vendor/` ; aucune connexion Internet n’est nécessaire.
 
 ```bash
 python3 -m http.server 8000
 ```
 
-Ouvrir ensuite `http://localhost:8000`. Il faut passer par un serveur local pour que le FBX, le GLB et les textures se chargent sans erreur de CORS.
+Ouvrir `http://localhost:8000`. Utilise un serveur local plutôt que d’ouvrir `index.html` directement, pour éviter les erreurs de CORS avec le FBX, le GLB et les textures.
 
 ## Commandes
 
 - `WASD` ou flèches : déplacement
-- Souris en glissant, `Q` ou `E` : orientation de la caméra
+- Souris en glissant, `Q` ou `E` : caméra
 - Clic ou `Espace` : attaque
-- `H` : affichage des hitboxes du joueur, des ennemis, des projectiles, des obstacles et du secteur d’attaque
+- `H` : hitboxes du joueur, des modèles, de la carte et de l’attaque
 - `R` : recommencer
-
-Le Truffle Man attaque au corps à corps. Le Sea Keep Lonely Watcher vole, garde ses distances et tire des projectiles.
 
 ## Assets
 
-Les modèles proviennent du dépôt [macraggeprint-eldoria](https://github.com/macraggeprint/macraggeprint-eldoria) :
-
-- `truffle-man.zip` : `Shroom.fbx` et ses textures, extraits dans `assets/truffle-man/`.
-- `sea_keep_lonely_watcher.glb` : Sea Keep “Lonely Watcher” d’Artjoms Horosilovs, sous licence [CC-BY-NC-SA-4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/). Source : [Sketchfab](https://sketchfab.com/3d-models/sea-keep-lonely-watcher-09a15a0c14cb4accaf060a92bc70413d).
-- Three.js r128, les loaders examples et fflate : fichiers locaux dans `vendor/`, licences MIT.
+Les modèles viennent du dépôt [macraggeprint-eldoria](https://github.com/macraggeprint/macraggeprint-eldoria). Voir `assets/ATTRIBUTION.md` pour les auteurs et licences.
