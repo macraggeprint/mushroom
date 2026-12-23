@@ -7690,7 +7690,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     rollDirZ: 1,
     punchTimer: 0,
     punchCooldown: 0,
-    punchHitDone: false,
     model: null,
     mixer: null,
     action: null,
@@ -7699,24 +7698,16 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     rig: null
   };
 
-  const targets = [
-    {
-      name: 'Sea Keep Lonely Watcher',
-      type: 'watcher',
-      position: new THREE.Vector3(0, 0, 1),
-      spawn: new THREE.Vector3(0, 0, 1),
-      radius: 1,
-      height: 2.1,
-      facing: Math.PI,
-      model: null,
-      mixer: null,
-      action: null,
-      loaded: false,
-      hitFlash: 0,
-      hoverPhase: 1.7,
-      hitbox: null
-    }
-  ];
+  // Scenery only: no enemies for now. The watcher model is static decor.
+  const decor = {
+    name: 'Sea Keep Lonely Watcher',
+    type: 'watcher',
+    position: new THREE.Vector3(0, 0, 6),
+    facing: Math.PI,
+    height: 2.1,
+    model: null,
+    loaded: false
+  };
 
   let cameraYaw = 0;
   let cameraPitch = 0.48;
@@ -7743,9 +7734,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   player.hitbox = makeCircleHitbox(player.radius, 0x68e7ff);
-  for (const target of targets) {
-    target.hitbox = makeCircleHitbox(target.radius, 0xff6f61);
-  }
 
   const attackArc = new THREE.Mesh(
     new THREE.BufferGeometry(),
@@ -7759,7 +7747,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       status.textContent = text;
       return;
     }
-    const ready = player.loaded && targets.every((target) => target.loaded);
+    const ready = player.loaded && decor.loaded;
     status.textContent = ready
       ? 'Île prête — WASD bouger · Clic/J poing · Espace saut · Maj roulade'
       : 'Chargement des modèles 3D…';
@@ -7884,11 +7872,12 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     const skeleton = new THREE.Skeleton(ordered, oldSkeleton.boneInverses.map((matrix) => matrix.clone()));
     for (const mesh of skinnedMeshes) {
       mesh.bind(skeleton, mesh.bindMatrix.clone());
+      mesh.updateMatrixWorld(true);
     }
     return { bones };
   }
 
-  function prepareModel(entity, model, clips = null) {
+  function prepareModel(entity, model, clips = null, withAnimation = true) {
     removeModel(entity);
     const container = new THREE.Group();
     container.add(model);
@@ -7903,8 +7892,18 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       object.frustumCulled = false;
       const materials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of materials) {
-        if (material && material.map) {
+        if (!material) {
+          continue;
+        }
+        if (material.map) {
           material.map.encoding = THREE.sRGBEncoding;
+        }
+        if (material.isMeshPhongMaterial) {
+          material.specular.set(0x000000);
+          material.shininess = 0;
+        } else if (material.isMeshStandardMaterial) {
+          material.roughness = 1;
+          material.metalness = 0;
         }
       }
     });
@@ -7919,15 +7918,24 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     bounds = new THREE.Box3().setFromObject(model);
     model.position.y -= bounds.min.y;
     entity.loaded = true;
-    setupMixer(entity, model, clips);
+    if (withAnimation) {
+      setupMixer(entity, model, clips);
+    }
+  }
+
+  function placeDecor() {
+    if (!decor.model) {
+      return;
+    }
+    decor.model.position.copy(decor.position);
+    decor.model.rotation.set(0, decor.facing, 0);
   }
 
   function loadModels() {
     if (!THREE.FBXLoader || !THREE.GLTFLoader) {
       attachFallback(player);
-      for (const target of targets) {
-        attachFallback(target);
-      }
+      attachFallback(decor);
+      placeDecor();
       updateStatus('Loaders 3D absents — modèles de repli affichés');
       return;
     }
@@ -7956,13 +7964,15 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     new THREE.GLTFLoader().load(
       data.watcher || 'assets/sea_keep_lonely_watcher.glb',
       (gltf) => {
-        prepareModel(targets[0], gltf.scene, gltf.animations);
+        prepareModel(decor, gltf.scene, null, false);
+        placeDecor();
         updateStatus();
       },
       undefined,
       () => {
-        attachFallback(targets[0]);
-        updateStatus('GLB indisponible — modèle de repli affiché');
+        attachFallback(decor);
+        placeDecor();
+        updateStatus('GLB indisponible — décor de repli affiché');
       }
     );
   }
@@ -8083,28 +8093,8 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
     player.punchCooldown = 0.5;
     player.punchTimer = PUNCH_DURATION;
-    player.punchHitDone = false;
     if (!player.moving) {
       player.facing = cameraYaw;
-    }
-  }
-
-  function punchHit() {
-    const range = 2.1;
-    const halfAngle = 0.6;
-    for (const target of targets) {
-      const dx = target.position.x - player.position.x;
-      const dz = target.position.z - player.position.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > range + target.radius || Math.abs(angleDelta(Math.atan2(dx, dz), player.facing)) > halfAngle) {
-        continue;
-      }
-      target.hitFlash = 0.3;
-      if (distance > 0.001) {
-        moveEntity(target, (dx / distance) * 0.35, (dz / distance) * 0.35);
-      }
-      updateStatus(`Coup de poing : ${target.name} touché`);
-      statusTimer = 0.8;
     }
   }
 
@@ -8155,7 +8145,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   // ---- procedural animation on the rebuilt FK rig ----
-  const POSE_KEYS = ['rootX', 'spine1X', 'spine2X', 'spine3X', 'twistY', 'neckX', 'armLX', 'armRX', 'elbowLX', 'elbowRX', 'legLX', 'legRX', 'kneeLX', 'kneeRX', 'bodyY'];
+  const POSE_KEYS = ['rootX', 'spine1X', 'spine2X', 'spine3X', 'twistY', 'neckX', 'armLX', 'armRX', 'armRY', 'armRZ', 'shoulderRX', 'elbowLX', 'elbowRX', 'legLX', 'legRX', 'kneeLX', 'kneeRX', 'bodyY'];
   function makePose() {
     const pose = {};
     for (const key of POSE_KEYS) {
@@ -8168,11 +8158,11 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   let bodyRoll = 0;
 
   const punchKeys = [
-    { t: 0, armRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 },
-    { t: 0.12, armRX: 0.55, elbowRX: 0.3, armLX: -0.4, twistY: 0.3, spine1X: -0.06, legRX: 0.15 },
-    { t: 0.22, armRX: -1.15, elbowRX: -0.35, armLX: 0.3, twistY: -0.35, spine1X: 0.22, legRX: -0.25 },
-    { t: 0.3, armRX: -1, elbowRX: -0.3, armLX: 0.25, twistY: -0.3, spine1X: 0.18, legRX: -0.2 },
-    { t: PUNCH_DURATION, armRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 }
+    { t: 0, armRX: 0, armRY: 0, armRZ: 0, shoulderRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 },
+    { t: 0.12, armRX: 0.45, armRY: 0, armRZ: 0, shoulderRX: 0, elbowRX: 0.25, armLX: -0.35, twistY: 0.28, spine1X: -0.05, legRX: 0.12 },
+    { t: 0.22, armRX: 0.096, armRY: 0.288, armRZ: -0.648, shoulderRX: -0.533, elbowRX: 0.12, armLX: 0.25, twistY: -0.554, spine1X: 0.15, legRX: -0.2 },
+    { t: 0.3, armRX: 0.086, armRY: 0.259, armRZ: -0.583, shoulderRX: -0.48, elbowRX: 0.108, armLX: 0.225, twistY: -0.499, spine1X: 0.135, legRX: -0.18 },
+    { t: PUNCH_DURATION, armRX: 0, armRY: 0, armRZ: 0, shoulderRX: 0, elbowRX: 0, armLX: 0, twistY: 0, spine1X: 0, legRX: 0 }
   ];
   const smoothstep = (x) => x * x * (3 - 2 * x);
 
@@ -8182,7 +8172,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       const b = punchKeys[index + 1];
       if (elapsed <= b.t) {
         const f = smoothstep(clamp((elapsed - a.t) / (b.t - a.t), 0, 1));
-        for (const key of ['armRX', 'elbowRX', 'armLX', 'twistY', 'spine1X', 'legRX']) {
+        for (const key of ['armRX', 'armRY', 'armRZ', 'shoulderRX', 'elbowRX', 'armLX', 'twistY', 'spine1X', 'legRX']) {
           out[key] = a[key] + (b[key] - a[key]) * f;
         }
         return;
@@ -8275,12 +8265,15 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       targetPose.elbowLX = -1.3;
       targetPose.elbowRX = -1.3;
       targetPose.neckX = 0.3;
-      targetPose.bodyY = Math.sin(progress * Math.PI) * 0.15;
+      targetPose.bodyY = 0;
     } else if (player.punchTimer > 0) {
       const elapsed = PUNCH_DURATION - player.punchTimer;
       const punch = {};
       samplePunch(elapsed, punch);
       targetPose.armRX = punch.armRX;
+      targetPose.armRY = punch.armRY;
+      targetPose.armRZ = punch.armRZ;
+      targetPose.shoulderRX = punch.shoulderRX;
       targetPose.elbowRX = punch.elbowRX;
       targetPose.armLX = punch.armLX;
       targetPose.twistY = punch.twistY;
@@ -8310,7 +8303,8 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     setBoneOffset(bones.Sprine03, pose.spine3X, pose.twistY * 0.5, 0);
     setBoneOffset(bones.Neck, pose.neckX, 0, 0);
     setBoneOffset(bones.Arm1L, pose.armLX, 0, 0);
-    setBoneOffset(bones.Arm1R, pose.armRX, 0, 0);
+    setBoneOffset(bones.Arm1R, pose.armRX, pose.armRY, pose.armRZ);
+    setBoneOffset(bones.ShoulderR, pose.shoulderRX, 0, 0);
     setBoneOffset(bones.Arm2L, pose.elbowLX, 0, 0);
     setBoneOffset(bones.Arm2R, pose.elbowRX, 0, 0);
     setBoneOffset(bones.Leg1L, pose.legLX, 0, 0);
@@ -8319,14 +8313,22 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     setBoneOffset(bones.Leg2R, pose.kneeRX, 0, 0);
   }
 
-  const rollPivot = new THREE.Vector3(0, 0.9, 0);
+  // Vertex-centroid of the mushroom in container space, measured with the native
+  // CPU skinning: standing pose and fully tucked roll pose. The somersault pivots
+  // around these points so the body spins in place instead of orbiting.
+  const ROLL_PIVOT_STANDING = new THREE.Vector3(0.031, 0.9949, -0.0223);
+  const ROLL_PIVOT_TUCKED = new THREE.Vector3(-0.0201, 0.7674, 0.7591);
+  const rollPivot = new THREE.Vector3();
   const rollQuaternion = new THREE.Quaternion();
   const rollEuler = new THREE.Euler();
-  const rollPivotOffset = new THREE.Vector3();
+  const yawQuaternion = new THREE.Quaternion();
+  const yawAxis = new THREE.Vector3(0, 1, 0);
+  const pivotYawed = new THREE.Vector3();
+  const pivotRotated = new THREE.Vector3();
 
   function updatePlayerVisual(dt) {
     computeTargetPose(dt);
-    const rate = player.rolling ? 18 : player.punchTimer > 0 ? 22 : 10;
+    const rate = player.rolling ? 25 : player.punchTimer > 0 ? 22 : 10;
     const blend = 1 - Math.exp(-dt * rate);
     for (const key of POSE_KEYS) {
       currentPose[key] += (targetPose[key] - currentPose[key]) * blend;
@@ -8335,13 +8337,17 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     if (!player.model) {
       return;
     }
+    const tuck = player.rolling ? clamp(currentPose.kneeLX / 1.7, 0, 1) : 0;
+    rollPivot.copy(ROLL_PIVOT_STANDING).lerp(ROLL_PIVOT_TUCKED, tuck);
     rollEuler.set(bodyRoll, player.facing, 0, 'YXZ');
     rollQuaternion.setFromEuler(rollEuler);
-    rollPivotOffset.copy(rollPivot).applyQuaternion(rollQuaternion);
+    yawQuaternion.setFromAxisAngle(yawAxis, player.facing);
+    pivotYawed.copy(rollPivot).applyQuaternion(yawQuaternion);
+    pivotRotated.copy(rollPivot).applyQuaternion(rollQuaternion);
     player.model.position.set(
-      player.position.x + rollPivot.x - rollPivotOffset.x,
-      player.position.y + rollPivot.y - rollPivotOffset.y + currentPose.bodyY,
-      player.position.z + rollPivot.z - rollPivotOffset.z
+      player.position.x + pivotYawed.x - pivotRotated.x,
+      player.position.y + pivotYawed.y - pivotRotated.y + currentPose.bodyY,
+      player.position.z + pivotYawed.z - pivotRotated.z
     );
     player.model.quaternion.copy(rollQuaternion);
 
@@ -8354,41 +8360,10 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     }
   }
 
-  function updateMixer(entity, dt) {
-    if (!entity.mixer || !entity.action) {
-      return;
-    }
-    entity.action.timeScale = entity === player && entity.moving ? 1.35 : 0.9;
-    entity.mixer.update(dt);
-  }
-
-  function updateTargetsVisual(dt) {
-    for (const target of targets) {
-      if (!target.model) {
-        continue;
-      }
-      const hover = target.type === 'watcher' ? Math.sin(time * 2.4 + target.hoverPhase) * 0.18 : 0;
-      target.model.position.copy(target.position);
-      target.model.position.y = hover + (target.type === 'truffle' ? Math.sin(time * 3) * 0.025 : 0);
-      target.model.rotation.set(0, target.facing, target.hitFlash > 0 ? Math.sin(time * 35) * 0.12 : 0);
-      updateMixer(target, dt);
-    }
-  }
-
   function update(dt) {
     time += dt;
     player.punchTimer = Math.max(0, player.punchTimer - dt);
     player.punchCooldown = Math.max(0, player.punchCooldown - dt);
-    if (player.punchTimer > 0 && !player.punchHitDone) {
-      const elapsed = PUNCH_DURATION - player.punchTimer;
-      if (elapsed >= 0.16) {
-        player.punchHitDone = true;
-        punchHit();
-      }
-    }
-    for (const target of targets) {
-      target.hitFlash = Math.max(0, target.hitFlash - dt);
-    }
     if (statusTimer > 0) {
       statusTimer -= dt;
       if (statusTimer === 0) {
@@ -8405,9 +8380,9 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       attackArc.visible = false;
       return;
     }
-    const range = 1.9;
-    const halfAngle = 0.55;
-    const y = player.position.y + 1;
+    const range = 1.1;
+    const halfAngle = 0.5;
+    const y = player.position.y + 0.67;
     const center = new THREE.Vector3(player.position.x, y, player.position.z);
     const arc = [];
     for (let index = 0; index <= 20; index += 1) {
@@ -8432,10 +8407,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   function updateHitboxes() {
     player.hitbox.visible = showHitboxes;
     player.hitbox.position.set(player.position.x, player.position.y + 0.09, player.position.z);
-    for (const target of targets) {
-      target.hitbox.visible = showHitboxes;
-      target.hitbox.position.set(target.position.x, 0.09, target.position.z);
-    }
     for (const box of boxes) {
       box.helper.visible = showHitboxes;
       if (showHitboxes) {
@@ -8465,17 +8436,11 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     player.rollTimer = 0;
     player.punchTimer = 0;
     player.punchCooldown = 0;
-    player.punchHitDone = false;
     runPhase = 0;
     bodyRoll = 0;
     for (const key of POSE_KEYS) {
       currentPose[key] = 0;
       targetPose[key] = 0;
-    }
-    for (const target of targets) {
-      target.position.copy(target.spawn);
-      target.facing = Math.PI;
-      target.hitFlash = 0;
     }
     cameraYaw = 0;
     cameraPitch = 0.48;
@@ -8501,7 +8466,6 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     const dt = Math.min(clock.getDelta(), 0.05);
     update(dt);
     updatePlayerVisual(dt);
-    updateTargetsVisual(dt);
     updateHitboxes();
     updateCamera(dt);
     renderer.render(scene, camera);
@@ -8583,9 +8547,8 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   } catch (error) {
     console.error(error);
     attachFallback(player);
-    for (const target of targets) {
-      attachFallback(target);
-    }
+    attachFallback(decor);
+    placeDecor();
     updateStatus('Modèles de repli affichés');
   }
 })();
