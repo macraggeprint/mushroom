@@ -2,307 +2,413 @@
   'use strict';
 
   const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
-  const healthBar = document.getElementById('health-bar');
-  const healthText = document.getElementById('health-text');
-  const enemyStatus = document.getElementById('enemy-status');
+  const status = document.getElementById('status');
   const message = document.getElementById('message');
   const restartButton = document.getElementById('restart');
 
-  const TAU = Math.PI * 2;
-  const MAP_SIZE = 32;
-  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
-  const NEAR = 0.08;
-  const view = { width: 1, height: 1, focal: 1 };
-  const camera = { yaw: 0, pitch: 0.48, distance: 8 };
-  const keys = Object.create(null);
-  const boxes = [];
-  const enemies = [];
-  const projectiles = [];
-
-  let player;
-  let cameraPosition;
-  let cameraForward;
-  let cameraRight;
-  let cameraUp;
-  let showHitboxes = false;
-  let gameOver = false;
-  let victory = false;
-  let time = 0;
-  let lastFrame = performance.now();
-  let drag = null;
-
-  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
-  const cross = (a, b) => ({
-    x: a.y * b.z - a.z * b.y,
-    y: a.z * b.x - a.x * b.z,
-    z: a.x * b.y - a.y * b.x
-  });
-  const normalize = (vector) => {
-    const length = Math.hypot(vector.x, vector.y, vector.z) || 1;
-    return { x: vector.x / length, y: vector.y / length, z: vector.z / length };
-  };
-  const angleDelta = (target, current) => Math.atan2(Math.sin(target - current), Math.cos(target - current));
-
-  function shadeColor(hex, amount) {
-    const value = Number.parseInt(hex.slice(1), 16);
-    const red = clamp((value >> 16) + amount, 0, 255);
-    const green = clamp(((value >> 8) & 0xff) + amount, 0, 255);
-    const blue = clamp((value & 0xff) + amount, 0, 255);
-    return `rgb(${red}, ${green}, ${blue})`;
+  function showError(text) {
+    status.textContent = text;
+    message.hidden = false;
+    message.textContent = text;
   }
 
-  function addBox(x, y, w, d, h, color, kind = 'rock') {
-    boxes.push({ x, y, w, d, h, color, kind });
+  if (!window.THREE) {
+    showError('Three.js est introuvable. Vérifie le dossier vendor/.');
+    return;
+  }
+
+  const THREE = window.THREE;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (error) {
+    showError('WebGL est indisponible dans ce navigateur.');
+    return;
+  }
+
+  const TAU = Math.PI * 2;
+  const MAP_SIZE = 24;
+  const MAP_LIMIT = MAP_SIZE / 2 - 0.9;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x182a38);
+  scene.fog = new THREE.Fog(0x35505a, 16, 42);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  const clock = new THREE.Clock();
+  const keys = Object.create(null);
+  const boxes = [];
+
+  scene.add(new THREE.HemisphereLight(0xc5e5ff, 0x26332d, 0.85));
+  const sun = new THREE.DirectionalLight(0xffe0b0, 1.05);
+  sun.position.set(-8, 16, -6);
+  sun.castShadow = false;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -20;
+  sun.shadow.camera.right = 20;
+  sun.shadow.camera.top = 20;
+  sun.shadow.camera.bottom = -20;
+  scene.add(sun);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(70, 70),
+    new THREE.MeshStandardMaterial({ color: 0x34473f, roughness: 1 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.03;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const grid = new THREE.GridHelper(MAP_SIZE, 12, 0xa4c49d, 0x52705a);
+  grid.position.y = 0.01;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.22;
+  scene.add(grid);
+
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const angleDelta = (target, current) => Math.atan2(Math.sin(target - current), Math.cos(target - current));
+
+  function addBox(x, z, w, d, h, color) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.88 })
+    );
+    mesh.position.set(x, h / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+    const helper = new THREE.BoxHelper(mesh, 0xffd25a);
+    helper.visible = false;
+    scene.add(helper);
+    boxes.push({ x, z, w, d, h, mesh, helper });
   }
 
   function createMap() {
-    boxes.length = 0;
-    addBox(0, -MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, '#53616b', 'wall');
-    addBox(0, MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, '#53616b', 'wall');
-    addBox(-MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, '#53616b', 'wall');
-    addBox(MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, '#53616b', 'wall');
-    addBox(-5, -2, 2.6, 1.8, 1.15, '#68717a');
-    addBox(5, 2, 1.9, 1.9, 2.35, '#59636e', 'pillar');
-    addBox(6, -7, 3.1, 1.5, 1.25, '#707780');
-    addBox(-7, 7, 2.1, 2.1, 2.1, '#59636e', 'pillar');
-    addBox(0, 11, 4.2, 1.3, 1.05, '#68717a');
-    addBox(-9, -8, 1.5, 3.2, 1.5, '#626d75', 'pillar');
+    addBox(0, -MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
+    addBox(0, MAP_SIZE / 2, MAP_SIZE + 1, 0.7, 1.25, 0x53616b);
+    addBox(-MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
+    addBox(MAP_SIZE / 2, 0, 0.7, MAP_SIZE + 1, 1.25, 0x53616b);
+    addBox(-4, -1, 2.4, 1.6, 1.15, 0x68717a);
+    addBox(4, 2, 1.8, 1.8, 2.1, 0x59636e);
+    addBox(5, -5, 2.8, 1.4, 1.2, 0x707780);
+    addBox(-6, 6, 2, 2, 2, 0x59636e);
   }
 
-  function createEnemies() {
-    return [
-      {
-        id: 'truffle',
-        name: 'Truffle Man',
-        type: 'truffle',
-        x: 0,
-        y: 5,
-        radius: 0.55,
-        height: 1.65,
-        speed: 1.55,
-        health: 60,
-        maxHealth: 60,
-        damage: 10,
-        facing: Math.PI,
-        attackCooldown: 0,
-        lastHitAttack: -1,
-        moving: false,
-        dead: false,
-        deathTimer: 0
+  const player = {
+    position: new THREE.Vector3(0, 0, -4),
+    spawn: new THREE.Vector3(0, 0, -4),
+    radius: 0.45,
+    height: 1.8,
+    speed: 4,
+    facing: 0,
+    moving: false,
+    attackTimer: 0,
+    attackDuration: 0.32,
+    attackCooldown: 0,
+    model: null,
+    mixer: null,
+    action: null,
+    loaded: false,
+    hitbox: null
+  };
+
+  const targets = [
+    {
+      name: 'Sea Keep Lonely Watcher',
+      type: 'watcher',
+      position: new THREE.Vector3(0, 0, 1),
+      spawn: new THREE.Vector3(0, 0, 1),
+      radius: 1,
+      height: 2.1,
+      facing: Math.PI,
+      model: null,
+      mixer: null,
+      action: null,
+      loaded: false,
+      hitFlash: 0,
+      hoverPhase: 1.7,
+      hitbox: null
+    }
+  ];
+
+  let cameraYaw = 0;
+  let cameraPitch = 0.48;
+  const cameraDistance = 7;
+  let showHitboxes = false;
+  let time = 0;
+  let statusTimer = 0;
+  let drag = null;
+
+  function makeCircleHitbox(radius, color) {
+    const points = [];
+    for (let index = 0; index < 32; index += 1) {
+      const angle = (index / 32) * TAU;
+      points.push(new THREE.Vector3(Math.sin(angle) * radius, 0, Math.cos(angle) * radius));
+    }
+    const line = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(points),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 })
+    );
+    line.visible = false;
+    scene.add(line);
+    return line;
+  }
+
+  player.hitbox = makeCircleHitbox(player.radius, 0x68e7ff);
+  for (const target of targets) {
+    target.hitbox = makeCircleHitbox(target.radius, 0xff6f61);
+  }
+
+  const attackArc = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial({ color: 0xffc65c, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+  );
+  attackArc.visible = false;
+  scene.add(attackArc);
+
+  function updateStatus(text = null) {
+    if (text) {
+      status.textContent = text;
+      return;
+    }
+    const ready = player.loaded && targets.every((target) => target.loaded);
+    status.textContent = ready ? 'Modèles 3D prêts — WASD pour bouger, clic pour attaquer' : 'Chargement des modèles 3D…';
+  }
+
+  function removeModel(entity) {
+    if (entity.model) {
+      scene.remove(entity.model);
+    }
+    entity.model = null;
+    entity.mixer = null;
+    entity.action = null;
+  }
+
+  function attachFallback(entity) {
+    removeModel(entity);
+    const group = new THREE.Group();
+    if (entity.type === 'watcher') {
+      const body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.68, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0x4dbeb8, transparent: true, opacity: 0.9 })
+      );
+      body.position.y = 1.25;
+      group.add(body);
+    } else {
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.36, 0.85, 12),
+        new THREE.MeshStandardMaterial({ color: entity === player ? 0xf3ddba : 0xb99a72 })
+      );
+      stem.position.y = 0.45;
+      group.add(stem);
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.75, 16, 12),
+        new THREE.MeshStandardMaterial({ color: entity === player ? 0xb84e3f : 0x715238 })
+      );
+      cap.position.y = 1.25;
+      cap.scale.y = 0.55;
+      group.add(cap);
+    }
+    group.traverse((object) => {
+      if (object.isMesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
       }
-    ];
+    });
+    scene.add(group);
+    entity.model = group;
+    entity.loaded = true;
   }
 
-  function resetGame() {
-    player = {
-      x: 0,
-      y: -10,
-      radius: 0.45,
-      height: 1.8,
-      speed: 4.2,
-      health: 100,
-      maxHealth: 100,
-      facing: 0,
-      moving: false,
-      attackTimer: 0,
-      attackDuration: 0.32,
-      attackCooldown: 0,
-      attackId: 0,
-      invulnerable: 0
-    };
-    enemies.splice(0, enemies.length, ...createEnemies());
-    projectiles.length = 0;
-    camera.yaw = 0;
-    camera.pitch = 0.48;
-    showHitboxes = false;
-    gameOver = false;
-    victory = false;
-    time = 0;
-    message.hidden = true;
-    updateHud();
+  function setupMixer(entity, model, clips) {
+    const animations = clips && clips.length ? clips : model.animations || [];
+    if (!animations.length) {
+      return;
+    }
+    const clip = animations.reduce((longest, current) => current.duration > longest.duration ? current : longest, animations[0]);
+    entity.mixer = new THREE.AnimationMixer(model);
+    entity.action = entity.mixer.clipAction(clip);
+    entity.action.play();
+  }
+
+  function prepareModel(entity, model, clips = null) {
+    removeModel(entity);
+    const container = new THREE.Group();
+    container.add(model);
+    scene.add(container);
+    entity.model = container;
+    model.traverse((object) => {
+      if (!object.isMesh) {
+        return;
+      }
+      object.castShadow = true;
+      object.receiveShadow = true;
+      object.frustumCulled = false;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (material && material.map) {
+          material.map.encoding = THREE.sRGBEncoding;
+        }
+      }
+    });
+    model.updateMatrixWorld(true);
+    let bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const scale = entity.type === 'watcher'
+      ? entity.height / Math.max(size.x, size.y, size.z, 0.001)
+      : entity.height / Math.max(size.y, 0.001);
+    model.scale.multiplyScalar(scale);
+    model.updateMatrixWorld(true);
+    bounds = new THREE.Box3().setFromObject(model);
+    model.position.y -= bounds.min.y;
+    entity.loaded = true;
+    setupMixer(entity, model, clips);
+  }
+
+  function loadModels() {
+    if (!THREE.FBXLoader || !THREE.GLTFLoader) {
+      attachFallback(player);
+      for (const target of targets) {
+        attachFallback(target);
+      }
+      updateStatus('Loaders 3D absents — modèles de repli affichés');
+      return;
+    }
+    const data = window.MUSHROOM_DATA || {};
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => {
+      const file = url.split(/[\\/]/).pop();
+      if (data.textures && data.textures[file]) {
+        return data.textures[file];
+      }
+      return file && /\.png$/i.test(file) ? `assets/truffle-man/textures/${file}` : url;
+    });
+    new THREE.FBXLoader(manager).load(
+      data.fbx || 'assets/truffle-man/source/Shroom.fbx',
+      (model) => {
+        prepareModel(player, model);
+        updateStatus();
+      },
+      undefined,
+      () => {
+        attachFallback(player);
+        updateStatus('FBX indisponible — modèle de repli affiché');
+      }
+    );
+    new THREE.GLTFLoader().load(
+      data.watcher || 'assets/sea_keep_lonely_watcher.glb',
+      (gltf) => {
+        prepareModel(targets[0], gltf.scene, gltf.animations);
+        updateStatus();
+      },
+      undefined,
+      () => {
+        attachFallback(targets[0]);
+        updateStatus('GLB indisponible — modèle de repli affiché');
+      }
+    );
   }
 
   function resolveCircleBox(entity, box) {
     const minX = box.x - box.w / 2;
     const maxX = box.x + box.w / 2;
-    const minY = box.y - box.d / 2;
-    const maxY = box.y + box.d / 2;
-    const nearestX = clamp(entity.x, minX, maxX);
-    const nearestY = clamp(entity.y, minY, maxY);
-    let dx = entity.x - nearestX;
-    let dy = entity.y - nearestY;
-    const distanceSquared = dx * dx + dy * dy;
-
+    const minZ = box.z - box.d / 2;
+    const maxZ = box.z + box.d / 2;
+    const nearestX = clamp(entity.position.x, minX, maxX);
+    const nearestZ = clamp(entity.position.z, minZ, maxZ);
+    const dx = entity.position.x - nearestX;
+    const dz = entity.position.z - nearestZ;
+    const distanceSquared = dx * dx + dz * dz;
     if (distanceSquared >= entity.radius * entity.radius) {
       return;
     }
-
     if (distanceSquared > 0.000001) {
       const distance = Math.sqrt(distanceSquared);
       const push = entity.radius - distance;
-      entity.x += (dx / distance) * push;
-      entity.y += (dy / distance) * push;
+      entity.position.x += (dx / distance) * push;
+      entity.position.z += (dz / distance) * push;
       return;
     }
-
-    const left = entity.x - minX;
-    const right = maxX - entity.x;
-    const bottom = entity.y - minY;
-    const top = maxY - entity.y;
+    const left = entity.position.x - minX;
+    const right = maxX - entity.position.x;
+    const bottom = entity.position.z - minZ;
+    const top = maxZ - entity.position.z;
     const smallest = Math.min(left, right, bottom, top);
-
     if (smallest === left) {
-      entity.x = minX - entity.radius;
+      entity.position.x = minX - entity.radius;
     } else if (smallest === right) {
-      entity.x = maxX + entity.radius;
+      entity.position.x = maxX + entity.radius;
     } else if (smallest === bottom) {
-      entity.y = minY - entity.radius;
+      entity.position.z = minZ - entity.radius;
     } else {
-      entity.y = maxY + entity.radius;
+      entity.position.z = maxZ + entity.radius;
     }
   }
 
-  function moveEntity(entity, dx, dy) {
-    entity.x = clamp(entity.x + dx, -MAP_LIMIT, MAP_LIMIT);
+  function moveEntity(entity, dx, dz) {
+    entity.position.x = clamp(entity.position.x + dx, -MAP_LIMIT, MAP_LIMIT);
     for (const box of boxes) {
       resolveCircleBox(entity, box);
     }
-    entity.y = clamp(entity.y + dy, -MAP_LIMIT, MAP_LIMIT);
+    entity.position.z = clamp(entity.position.z + dz, -MAP_LIMIT, MAP_LIMIT);
     for (const box of boxes) {
       resolveCircleBox(entity, box);
-    }
-    entity.x = clamp(entity.x, -MAP_LIMIT, MAP_LIMIT);
-    entity.y = clamp(entity.y, -MAP_LIMIT, MAP_LIMIT);
-  }
-
-  function updateHud() {
-    const healthPercentage = clamp((player.health / player.maxHealth) * 100, 0, 100);
-    healthBar.style.width = `${healthPercentage}%`;
-    healthText.textContent = `${Math.ceil(player.health)} PV`;
-    enemyStatus.textContent = enemies
-      .map((enemy) => `${enemy.name} · ${enemy.dead ? 'vaincu' : `${Math.ceil(enemy.health)} PV`}`)
-      .join(' · ');
-  }
-
-  function showMessage(title, subtitle) {
-    message.replaceChildren();
-    message.append(document.createTextNode(title));
-    const small = document.createElement('small');
-    small.textContent = subtitle;
-    message.append(small);
-    message.hidden = false;
-  }
-
-  function damagePlayer(amount) {
-    if (player.invulnerable > 0 || gameOver) {
-      return;
-    }
-    player.health = Math.max(0, player.health - amount);
-    player.invulnerable = 0.65;
-    updateHud();
-    if (player.health === 0) {
-      gameOver = true;
-      showMessage('Le champignon est tombé', 'Appuie sur R ou clique sur Recommencer.');
     }
   }
 
   function performAttack() {
-    if (gameOver || player.attackCooldown > 0) {
+    if (player.attackCooldown > 0) {
       return;
     }
     player.attackCooldown = 0.46;
     player.attackTimer = player.attackDuration;
-    player.attackId += 1;
     if (!player.moving) {
-      player.facing = camera.yaw;
+      player.facing = cameraYaw;
     }
-
-    const range = 2.25;
+    const range = 3;
     const halfAngle = Math.PI * 0.42;
-    for (const enemy of enemies) {
-      if (enemy.dead || enemy.lastHitAttack === player.attackId) {
+    for (const target of targets) {
+      const dx = target.position.x - player.position.x;
+      const dz = target.position.z - player.position.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > range + target.radius || Math.abs(angleDelta(Math.atan2(dx, dz), player.facing)) > halfAngle) {
         continue;
       }
-      const dx = enemy.x - player.x;
-      const dy = enemy.y - player.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance > range + enemy.radius) {
-        continue;
-      }
-      const attackAngle = Math.atan2(dx, dy);
-      if (Math.abs(angleDelta(attackAngle, player.facing)) > halfAngle) {
-        continue;
-      }
-      enemy.health = Math.max(0, enemy.health - 20);
-      enemy.lastHitAttack = player.attackId;
+      target.hitFlash = 0.3;
       if (distance > 0.001) {
-        moveEntity(enemy, (dx / distance) * 0.35, (dy / distance) * 0.35);
+        moveEntity(target, (dx / distance) * 0.3, (dz / distance) * 0.3);
       }
-      if (enemy.health === 0) {
-        enemy.dead = true;
-        enemy.deathTimer = 0;
-      }
+      updateStatus(`Attaque : ${target.name} touché`);
+      statusTimer = 0.8;
     }
-    updateHud();
   }
 
   function updatePlayer(dt) {
     const forwardInput = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
     const sideInput = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-    const forward = { x: Math.sin(camera.yaw), y: Math.cos(camera.yaw) };
-    const right = { x: Math.cos(camera.yaw), y: -Math.sin(camera.yaw) };
-    let dx = forward.x * forwardInput + right.x * sideInput;
-    let dy = forward.y * forwardInput + right.y * sideInput;
-    const length = Math.hypot(dx, dy);
+    const forwardX = Math.sin(cameraYaw);
+    const forwardZ = Math.cos(cameraYaw);
+    const rightX = Math.cos(cameraYaw);
+    const rightZ = -Math.sin(cameraYaw);
+    let dx = forwardX * forwardInput + rightX * sideInput;
+    let dz = forwardZ * forwardInput + rightZ * sideInput;
+    const length = Math.hypot(dx, dz);
     player.moving = length > 0.001;
-
     if (player.moving) {
       dx /= length;
-      dy /= length;
-      moveEntity(player, dx * player.speed * dt, dy * player.speed * dt);
-      const targetFacing = Math.atan2(dx, dy);
+      dz /= length;
+      moveEntity(player, dx * player.speed * dt, dz * player.speed * dt);
+      const targetFacing = Math.atan2(dx, dz);
       player.facing += angleDelta(targetFacing, player.facing) * Math.min(1, dt * 14);
     }
-
     if (keys.KeyQ) {
-      camera.yaw -= dt * 1.8;
+      cameraYaw -= dt * 1.8;
     }
     if (keys.KeyE) {
-      camera.yaw += dt * 1.8;
-    }
-  }
-
-  function updateEnemies(dt) {
-    for (const enemy of enemies) {
-      if (enemy.dead) {
-        enemy.deathTimer += dt;
-        continue;
-      }
-      enemy.attackCooldown = Math.max(0, enemy.attackCooldown - dt);
-      const dx = player.x - enemy.x;
-      const dy = player.y - enemy.y;
-      const distance = Math.hypot(dx, dy) || 0.001;
-      const targetFacing = Math.atan2(dx, dy);
-      enemy.facing += angleDelta(targetFacing, enemy.facing) * Math.min(1, dt * 8);
-      enemy.moving = distance > 1.25;
-
-      if (distance > 1.25) {
-        moveEntity(enemy, (dx / distance) * enemy.speed * dt, (dy / distance) * enemy.speed * dt);
-      } else if (enemy.attackCooldown === 0) {
-        damagePlayer(enemy.damage);
-        enemy.attackCooldown = 1.15;
-      }
-
-      if (distance < 0.95) {
-        moveEntity(enemy, (-dx / distance) * 0.04, (-dy / distance) * 0.04);
-      }
-    }
-
-    if (!victory && enemies.length > 0 && enemies.every((enemy) => enemy.dead)) {
-      victory = true;
-      showMessage('Zone nettoyée', 'Le Truffle Man a été vaincu. Tu peux explorer ou recommencer.');
+      cameraYaw += dt * 1.8;
     }
   }
 
@@ -310,508 +416,149 @@
     time += dt;
     player.attackTimer = Math.max(0, player.attackTimer - dt);
     player.attackCooldown = Math.max(0, player.attackCooldown - dt);
-    player.invulnerable = Math.max(0, player.invulnerable - dt);
+    for (const target of targets) {
+      target.hitFlash = Math.max(0, target.hitFlash - dt);
+    }
+    if (statusTimer > 0) {
+      statusTimer -= dt;
+      if (statusTimer === 0) {
+        updateStatus();
+      }
+    }
     updatePlayer(dt);
-    updateEnemies(dt);
   }
 
-  function updateCamera() {
-    const target = {
-      x: player.x + Math.sin(camera.yaw) * 1.15,
-      y: player.y + Math.cos(camera.yaw) * 1.15,
-      z: 1.15
-    };
-    const cosPitch = Math.cos(camera.pitch);
-    const forward = {
-      x: Math.sin(camera.yaw) * cosPitch,
-      y: Math.cos(camera.yaw) * cosPitch,
-      z: -Math.sin(camera.pitch)
-    };
-    cameraPosition = {
-      x: target.x - forward.x * camera.distance,
-      y: target.y - forward.y * camera.distance,
-      z: target.z - forward.z * camera.distance
-    };
-    cameraForward = forward;
-    cameraRight = normalize({ x: forward.y, y: -forward.x, z: 0 });
-    cameraUp = normalize(cross(cameraRight, cameraForward));
-    view.focal = view.height / (2 * Math.tan(Math.PI / 6));
-  }
-
-  function toCamera(point) {
-    const relative = {
-      x: point.x - cameraPosition.x,
-      y: point.y - cameraPosition.y,
-      z: point.z - cameraPosition.z
-    };
-    return {
-      x: dot(relative, cameraRight),
-      y: dot(relative, cameraUp),
-      z: dot(relative, cameraForward)
-    };
-  }
-
-  function projectCamera(point) {
-    return {
-      x: view.width / 2 + (point.x / point.z) * view.focal,
-      y: view.height / 2 - (point.y / point.z) * view.focal,
-      scale: view.focal / point.z,
-      depth: point.z
-    };
-  }
-
-  function projectWorld(point) {
-    const cameraPoint = toCamera(point);
-    if (cameraPoint.z <= NEAR) {
-      return null;
+  function updateMixer(entity, dt) {
+    if (!entity.mixer || !entity.action) {
+      return;
     }
-    return projectCamera(cameraPoint);
+    entity.action.timeScale = entity === player && entity.moving ? 1.35 : 0.9;
+    entity.mixer.update(dt);
   }
 
-  function worldDepth(point) {
-    return toCamera(point).z;
-  }
+  function updateVisuals(dt) {
+    const swing = player.attackTimer > 0 ? Math.sin((1 - player.attackTimer / player.attackDuration) * Math.PI) : 0;
+    if (player.model) {
+      const bob = player.moving ? Math.sin(time * 12) * 0.05 : Math.sin(time * 3) * 0.018;
+      player.model.position.copy(player.position);
+      player.model.position.y = bob;
+      player.model.position.x += Math.sin(player.facing) * swing * 0.14;
+      player.model.position.z += Math.cos(player.facing) * swing * 0.14;
+      player.model.rotation.set(0, player.facing, swing * 0.08);
+    }
+    updateMixer(player, dt);
 
-  function clipPolygonNear(points) {
-    const result = [];
-    for (let index = 0; index < points.length; index += 1) {
-      const current = points[index];
-      const next = points[(index + 1) % points.length];
-      const currentInside = current.z >= NEAR;
-      const nextInside = next.z >= NEAR;
-      if (currentInside) {
-        result.push(current);
+    for (const target of targets) {
+      if (!target.model) {
+        continue;
       }
-      if (currentInside !== nextInside) {
-        const amount = (NEAR - current.z) / (next.z - current.z);
-        result.push({
-          x: current.x + (next.x - current.x) * amount,
-          y: current.y + (next.y - current.y) * amount,
-          z: NEAR
-        });
-      }
+      const hover = target.type === 'watcher' ? Math.sin(time * 2.4 + target.hoverPhase) * 0.18 : 0;
+      target.model.position.copy(target.position);
+      target.model.position.y = hover + (target.type === 'truffle' ? Math.sin(time * 3) * 0.025 : 0);
+      target.model.rotation.set(0, target.facing, target.hitFlash > 0 ? Math.sin(time * 35) * 0.12 : 0);
+      updateMixer(target, dt);
     }
-    return result;
   }
 
-  function traceCameraPolygon(points) {
-    const clipped = clipPolygonNear(points);
-    if (clipped.length < 3) {
-      return false;
-    }
-    ctx.beginPath();
-    clipped.forEach((point, index) => {
-      const projected = projectCamera(point);
-      if (index === 0) {
-        ctx.moveTo(projected.x, projected.y);
-      } else {
-        ctx.lineTo(projected.x, projected.y);
-      }
-    });
-    ctx.closePath();
-    return true;
-  }
-
-  function drawWorldPolygon(points, fill, stroke = null, lineWidth = 1) {
-    if (!traceCameraPolygon(points.map(toCamera))) {
+  function updateAttackArc() {
+    const active = player.attackTimer > 0;
+    if (!active && !showHitboxes) {
+      attackArc.visible = false;
       return;
     }
-    if (fill) {
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = lineWidth;
-      ctx.stroke();
-    }
-  }
-
-  function drawWorldLine(start, end, color, lineWidth = 1) {
-    let first = toCamera(start);
-    let second = toCamera(end);
-    if (first.z < NEAR && second.z < NEAR) {
-      return;
-    }
-    if (first.z < NEAR) {
-      const amount = (NEAR - first.z) / (second.z - first.z);
-      first = {
-        x: first.x + (second.x - first.x) * amount,
-        y: first.y + (second.y - first.y) * amount,
-        z: NEAR
-      };
-    } else if (second.z < NEAR) {
-      const amount = (NEAR - second.z) / (first.z - second.z);
-      second = {
-        x: second.x + (first.x - second.x) * amount,
-        y: second.y + (first.y - second.y) * amount,
-        z: NEAR
-      };
-    }
-    const projectedFirst = projectCamera(first);
-    const projectedSecond = projectCamera(second);
-    ctx.beginPath();
-    ctx.moveTo(projectedFirst.x, projectedFirst.y);
-    ctx.lineTo(projectedSecond.x, projectedSecond.y);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
-  }
-
-  function drawGround() {
-    const edge = MAP_SIZE / 2 + 12;
-    drawWorldPolygon([
-      { x: -edge, y: -edge, z: -0.03 },
-      { x: edge, y: -edge, z: -0.03 },
-      { x: edge, y: edge, z: -0.03 },
-      { x: -edge, y: edge, z: -0.03 }
-    ], '#34473f');
-
-    for (let coordinate = -MAP_SIZE / 2; coordinate <= MAP_SIZE / 2; coordinate += 2) {
-      drawWorldLine(
-        { x: coordinate, y: -MAP_SIZE / 2, z: 0 },
-        { x: coordinate, y: MAP_SIZE / 2, z: 0 },
-        'rgba(196, 220, 185, 0.09)',
-        1
-      );
-      drawWorldLine(
-        { x: -MAP_SIZE / 2, y: coordinate, z: 0 },
-        { x: MAP_SIZE / 2, y: coordinate, z: 0 },
-        'rgba(196, 220, 185, 0.09)',
-        1
-      );
-    }
-  }
-
-  function drawBox(box) {
-    const x1 = box.x - box.w / 2;
-    const x2 = box.x + box.w / 2;
-    const y1 = box.y - box.d / 2;
-    const y2 = box.y + box.d / 2;
-    const p000 = { x: x1, y: y1, z: 0 };
-    const p100 = { x: x2, y: y1, z: 0 };
-    const p110 = { x: x2, y: y2, z: 0 };
-    const p010 = { x: x1, y: y2, z: 0 };
-    const p001 = { x: x1, y: y1, z: box.h };
-    const p101 = { x: x2, y: y1, z: box.h };
-    const p111 = { x: x2, y: y2, z: box.h };
-    const p011 = { x: x1, y: y2, z: box.h };
-    const faces = [
-      { points: [p001, p101, p111, p011], color: shadeColor(box.color, 35) },
-      { points: [p000, p100, p101, p001], color: shadeColor(box.color, -18) },
-      { points: [p010, p011, p111, p110], color: shadeColor(box.color, -5) },
-      { points: [p000, p001, p011, p010], color: shadeColor(box.color, -28) },
-      { points: [p100, p110, p111, p101], color: shadeColor(box.color, -12) }
-    ];
-    const prepared = faces
-      .map((face) => {
-        const cameraPoints = face.points.map(toCamera);
-        return {
-          points: cameraPoints,
-          depth: cameraPoints.reduce((sum, point) => sum + point.z, 0) / cameraPoints.length,
-          color: face.color
-        };
-      })
-      .sort((a, b) => b.depth - a.depth);
-
-    for (const face of prepared) {
-      if (traceCameraPolygon(face.points)) {
-        ctx.fillStyle = face.color;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(20, 28, 32, 0.28)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-    }
-  }
-
-  function drawShadow(entity, radius) {
-    const projected = projectWorld({ x: entity.x, y: entity.y, z: 0.025 });
-    if (!projected) {
-      return;
-    }
-    ctx.save();
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = '#071008';
-    ctx.beginPath();
-    ctx.ellipse(projected.x, projected.y, radius * projected.scale, radius * projected.scale * 0.34, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawPlayer() {
-    const projected = projectWorld({ x: player.x, y: player.y, z: 0 });
-    if (!projected) {
-      return;
-    }
-    drawShadow(player, 0.52);
-    const bob = player.moving ? Math.sin(time * 12) * 0.055 : Math.sin(time * 3) * 0.018;
-    const step = player.moving ? Math.sin(time * 12) * 0.12 : 0;
-    const attackProgress = player.attackTimer > 0 ? 1 - player.attackTimer / player.attackDuration : 0;
-    const swing = Math.sin(attackProgress * Math.PI);
-    const relativeFacing = player.facing - (camera.yaw + Math.PI);
-    const frontAmount = Math.cos(relativeFacing);
-    const eyeShift = Math.sin(relativeFacing) * 0.16;
-
-    ctx.save();
-    ctx.translate(projected.x, projected.y);
-    ctx.scale(projected.scale, projected.scale);
-    if (player.invulnerable > 0 && Math.floor(time * 18) % 2 === 0) {
-      ctx.globalAlpha = 0.45;
-    }
-
-    ctx.fillStyle = '#392d2a';
-    ctx.beginPath();
-    ctx.ellipse(-0.18 + step, -0.08, 0.17, 0.1, 0, 0, TAU);
-    ctx.ellipse(0.18 - step, -0.08, 0.17, 0.1, 0, 0, TAU);
-    ctx.fill();
-
-    ctx.strokeStyle = '#f0d3a7';
-    ctx.lineWidth = 0.12;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-0.28, -0.72 + bob);
-    ctx.lineTo(-0.5 - step * 0.25, -0.42 + bob);
-    ctx.moveTo(0.28, -0.72 + bob);
-    ctx.lineTo(0.48 + swing * 0.38, -0.42 - swing * 0.28 + bob);
-    ctx.stroke();
-
-    ctx.fillStyle = '#f3ddba';
-    ctx.beginPath();
-    ctx.ellipse(0, -0.67 + bob, 0.32, 0.55, 0, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = '#b84e3f';
-    ctx.beginPath();
-    ctx.ellipse(0, -1.18 + bob - swing * 0.04, 0.78, 0.43, swing * 0.08, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#d96a4f';
-    ctx.beginPath();
-    ctx.ellipse(-0.08, -1.3 + bob - swing * 0.04, 0.58, 0.25, swing * 0.08, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = '#f7d9b8';
-    const spots = [
-      [-0.42, -1.28, 0.11],
-      [0.28, -1.42, 0.1],
-      [0.5, -1.12, 0.08]
-    ];
-    for (const [x, y, radius] of spots) {
-      ctx.beginPath();
-      ctx.ellipse(x, y + bob, radius, radius * 0.55, 0, 0, TAU);
-      ctx.fill();
-    }
-
-    if (frontAmount > -0.25) {
-      ctx.globalAlpha = clamp((frontAmount + 0.25) / 0.65, 0, 1);
-      ctx.fillStyle = '#26332d';
-      ctx.beginPath();
-      ctx.ellipse(-0.13 + eyeShift, -0.72 + bob, 0.045, 0.065, 0, 0, TAU);
-      ctx.ellipse(0.13 + eyeShift, -0.72 + bob, 0.045, 0.065, 0, 0, TAU);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawTruffle(enemy) {
-    const projected = projectWorld({ x: enemy.x, y: enemy.y, z: 0 });
-    if (!projected) {
-      return;
-    }
-    ctx.save();
-    if (enemy.dead) {
-      ctx.globalAlpha = clamp(1 - enemy.deathTimer, 0, 1);
-    }
-    drawShadow(enemy, 0.58);
-    const bob = enemy.moving && !enemy.dead ? Math.sin(time * 9 + 1) * 0.05 : 0;
-    ctx.translate(projected.x, projected.y);
-    ctx.scale(projected.scale, projected.scale);
-    if (enemy.dead) {
-      ctx.rotate(clamp(enemy.deathTimer * 2, 0, 1) * 1.2);
-    }
-
-    ctx.fillStyle = '#3b2d25';
-    ctx.beginPath();
-    ctx.ellipse(-0.2, -0.08, 0.18, 0.1, 0, 0, TAU);
-    ctx.ellipse(0.2, -0.08, 0.18, 0.1, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#b99a72';
-    ctx.beginPath();
-    ctx.ellipse(0, -0.62 + bob, 0.36, 0.52, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#715238';
-    ctx.beginPath();
-    ctx.ellipse(0, -1.12 + bob, 0.72, 0.4, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#96704a';
-    ctx.beginPath();
-    ctx.ellipse(-0.08, -1.23 + bob, 0.5, 0.22, 0, 0, TAU);
-    ctx.fill();
-    ctx.fillStyle = '#2b241f';
-    ctx.beginPath();
-    ctx.ellipse(-0.14, -0.68 + bob, 0.05, 0.06, 0, 0, TAU);
-    ctx.ellipse(0.14, -0.68 + bob, 0.05, 0.06, 0, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawEnemyLabel(enemy) {
-    if (enemy.dead) {
-      return;
-    }
-    const projected = projectWorld({ x: enemy.x, y: enemy.y, z: enemy.height + 0.45 });
-    if (!projected) {
-      return;
-    }
-    const width = 64;
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.fillStyle = '#fff4e2';
-    ctx.fillText(enemy.name, projected.x, projected.y - 10);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillRect(projected.x - width / 2, projected.y, width, 6);
-    ctx.fillStyle = '#ef8c68';
-    ctx.fillRect(projected.x - width / 2, projected.y, width * (enemy.health / enemy.maxHealth), 6);
-    ctx.restore();
-  }
-
-  function drawAttackArc() {
-    if (player.attackTimer <= 0) {
-      return;
-    }
-    const progress = 1 - player.attackTimer / player.attackDuration;
-    const alpha = Math.sin(progress * Math.PI) * 0.24;
-    const range = 2.25;
+    const center = new THREE.Vector3(player.position.x, 0.08, player.position.z);
+    const range = 3;
     const halfAngle = Math.PI * 0.42;
-    const points = [{ x: player.x, y: player.y, z: 0.07 }];
-    for (let index = 0; index <= 18; index += 1) {
-      const angle = player.facing - halfAngle + (index / 18) * halfAngle * 2;
-      points.push({
-        x: player.x + Math.sin(angle) * range,
-        y: player.y + Math.cos(angle) * range,
-        z: 0.07
-      });
+    const arc = [];
+    for (let index = 0; index <= 20; index += 1) {
+      const angle = player.facing - halfAngle + (index / 20) * halfAngle * 2;
+      arc.push(new THREE.Vector3(
+        player.position.x + Math.sin(angle) * range,
+        0.08,
+        player.position.z + Math.cos(angle) * range
+      ));
     }
-    drawWorldPolygon(points, `rgba(255, 198, 92, ${alpha})`, `rgba(255, 220, 145, ${alpha + 0.2})`, 2);
+    const vertices = [];
+    for (let index = 0; index < arc.length - 1; index += 1) {
+      vertices.push(center.x, center.y, center.z, arc[index].x, arc[index].y, arc[index].z, arc[index + 1].x, arc[index + 1].y, arc[index + 1].z);
+    }
+    attackArc.geometry.dispose();
+    attackArc.geometry = new THREE.BufferGeometry();
+    attackArc.geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    attackArc.material.opacity = active ? 0.3 : 0.07;
+    attackArc.visible = true;
   }
 
-  function drawCircleHitbox(entity, color) {
-    const points = [];
-    for (let index = 0; index < 28; index += 1) {
-      const angle = (index / 28) * TAU;
-      points.push({
-        x: entity.x + Math.sin(angle) * entity.radius,
-        y: entity.y + Math.cos(angle) * entity.radius,
-        z: 0.09
-      });
-    }
-    drawWorldPolygon(points, null, color, 2);
-  }
-
-  function drawHitboxes() {
-    if (!showHitboxes) {
-      return;
+  function updateHitboxes() {
+    player.hitbox.visible = showHitboxes;
+    player.hitbox.position.set(player.position.x, 0.09, player.position.z);
+    for (const target of targets) {
+      target.hitbox.visible = showHitboxes;
+      target.hitbox.position.set(target.position.x, 0.09, target.position.z);
     }
     for (const box of boxes) {
-      const x1 = box.x - box.w / 2;
-      const x2 = box.x + box.w / 2;
-      const y1 = box.y - box.d / 2;
-      const y2 = box.y + box.d / 2;
-      const z = box.h + 0.04;
-      drawWorldPolygon([
-        { x: x1, y: y1, z },
-        { x: x2, y: y1, z },
-        { x: x2, y: y2, z },
-        { x: x1, y: y2, z }
-      ], 'rgba(255, 210, 90, 0.06)', 'rgba(255, 210, 90, 0.85)', 2);
-    }
-    drawCircleHitbox(player, 'rgba(104, 231, 255, 0.95)');
-    for (const enemy of enemies) {
-      if (!enemy.dead) {
-        drawCircleHitbox(enemy, 'rgba(255, 111, 97, 0.95)');
+      box.helper.visible = showHitboxes;
+      if (showHitboxes) {
+        box.helper.update();
       }
     }
-    if (player.attackTimer > 0) {
-      const range = 2.25;
-      const halfAngle = Math.PI * 0.42;
-      const start = { x: player.x, y: player.y, z: 0.12 };
-      const end = {
-        x: player.x + Math.sin(player.facing) * range,
-        y: player.y + Math.cos(player.facing) * range,
-        z: 0.12
-      };
-      drawWorldLine(start, end, 'rgba(255, 198, 92, 0.95)', 2);
-      for (const side of [-1, 1]) {
-        const angle = player.facing + side * halfAngle;
-        drawWorldLine(start, {
-          x: player.x + Math.sin(angle) * range,
-          y: player.y + Math.cos(angle) * range,
-          z: 0.12
-        }, 'rgba(255, 198, 92, 0.95)', 2);
-      }
-    }
+    updateAttackArc();
   }
 
-  function render() {
-    updateCamera();
-    const sky = ctx.createLinearGradient(0, 0, 0, view.height);
-    sky.addColorStop(0, '#182a38');
-    sky.addColorStop(0.55, '#35505a');
-    sky.addColorStop(1, '#72877b');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, view.width, view.height);
-    drawGround();
-    drawAttackArc();
+  function updateCamera(dt) {
+    const forward = new THREE.Vector3(Math.sin(cameraYaw), 0, Math.cos(cameraYaw));
+    const target = player.position.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(forward, 1.15);
+    const desired = target.clone().addScaledVector(forward, -cameraDistance * Math.cos(cameraPitch));
+    desired.y = target.y + cameraDistance * Math.sin(cameraPitch);
+    camera.position.lerp(desired, 1 - Math.pow(0.0001, dt));
+    camera.lookAt(target);
+  }
 
-    const renderables = boxes.map((box) => ({
-      depth: worldDepth({ x: box.x, y: box.y, z: box.h / 2 }),
-      draw: () => drawBox(box)
-    }));
-    for (const enemy of enemies) {
-      if (!enemy.dead || enemy.deathTimer < 1) {
-        renderables.push({
-          depth: worldDepth({ x: enemy.x, y: enemy.y, z: enemy.height / 2 }),
-          draw: () => drawTruffle(enemy)
-        });
-      }
+  function resetGame() {
+    player.position.copy(player.spawn);
+    player.facing = 0;
+    player.moving = false;
+    player.attackTimer = 0;
+    player.attackCooldown = 0;
+    for (const target of targets) {
+      target.position.copy(target.spawn);
+      target.facing = Math.PI;
+      target.hitFlash = 0;
     }
-    renderables.push({
-      depth: worldDepth({ x: player.x, y: player.y, z: player.height / 2 }),
-      draw: drawPlayer
-    });
-    renderables.sort((a, b) => b.depth - a.depth);
-    for (const renderable of renderables) {
-      renderable.draw();
-    }
-    for (const enemy of enemies) {
-      drawEnemyLabel(enemy);
-    }
-    drawHitboxes();
+    cameraYaw = 0;
+    cameraPitch = 0.48;
+    showHitboxes = false;
+    statusTimer = 0;
+    time = 0;
+    message.hidden = true;
+    updateStatus();
+    updateCamera(1);
   }
 
   function resize() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    view.width = window.innerWidth;
-    view.height = window.innerHeight;
-    canvas.width = Math.round(view.width * ratio);
-    canvas.height = Math.round(view.height * ratio);
-    canvas.style.width = `${view.width}px`;
-    canvas.style.height = `${view.height}px`;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
   }
 
-  function frame(now) {
-    const dt = Math.min((now - lastFrame) / 1000, 0.05);
-    lastFrame = now;
-    if (!gameOver) {
-      update(dt);
-    }
-    render();
-    requestAnimationFrame(frame);
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    update(dt);
+    updateVisuals(dt);
+    updateHitboxes();
+    updateCamera(dt);
+    renderer.render(scene, camera);
   }
 
   window.addEventListener('resize', resize);
+  window.addEventListener('error', (event) => {
+    console.error(event.error || event.message);
+    status.textContent = `Erreur : ${event.message}`;
+  });
   window.addEventListener('keydown', (event) => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) {
       event.preventDefault();
@@ -849,8 +596,8 @@
     if (Math.abs(dx) + Math.abs(dy) > 2) {
       drag.moved = true;
     }
-    camera.yaw -= dx * 0.005;
-    camera.pitch = clamp(camera.pitch + dy * 0.003, 0.2, 0.85);
+    cameraYaw -= dx * 0.005;
+    cameraPitch = clamp(cameraPitch + dy * 0.003, 0.2, 0.85);
     drag.x = event.clientX;
     drag.y = event.clientY;
   });
@@ -871,5 +618,15 @@
   createMap();
   resetGame();
   resize();
-  requestAnimationFrame(frame);
+  animate();
+  try {
+    loadModels();
+  } catch (error) {
+    console.error(error);
+    attachFallback(player);
+    for (const target of targets) {
+      attachFallback(target);
+    }
+    updateStatus('Modèles de repli affichés');
+  }
 })();
