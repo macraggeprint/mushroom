@@ -277,13 +277,17 @@
       updateStatus('Loaders 3D absents — modèles de repli affichés');
       return;
     }
+    const data = window.MUSHROOM_DATA || {};
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       const file = url.split(/[\\/]/).pop();
+      if (data.textures && data.textures[file]) {
+        return data.textures[file];
+      }
       return file && /\.png$/i.test(file) ? `assets/truffle-man/textures/${file}` : url;
     });
     new THREE.FBXLoader(manager).load(
-      'assets/truffle-man/source/Shroom.fbx',
+      data.fbx || 'assets/truffle-man/source/Shroom.fbx',
       (model) => {
         prepareModel(player, model);
         updateStatus();
@@ -295,7 +299,7 @@
       }
     );
     new THREE.GLTFLoader().load(
-      'assets/sea_keep_lonely_watcher.glb',
+      data.watcher || 'assets/sea_keep_lonely_watcher.glb',
       (gltf) => {
         prepareModel(targets[0], gltf.scene, gltf.animations);
         updateStatus();
