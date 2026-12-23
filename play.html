@@ -7594,7 +7594,11 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
 
   const TAU = Math.PI * 2;
   let playRadius = 11.1;
-  let groundObstacle = null;
+  let castleObstacle = null;
+  const groundMeshes = [];
+  const groundRay = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDown = new THREE.Vector3(0, -1, 0);
   const GRAVITY = 16;
   const JUMP_VY = 6.2;
   const ROLL_DURATION = 0.85;
@@ -7900,9 +7904,20 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     decor.loaded = true;
   }
 
+  function groundHeightAt(x, z) {
+    if (!groundMeshes.length) {
+      return 0;
+    }
+    rayOrigin.set(x, 200, z);
+    groundRay.set(rayOrigin, rayDown);
+    groundRay.far = 400;
+    const hits = groundRay.intersectObjects(groundMeshes, false);
+    return hits.length ? hits[0].point.y : 0;
+  }
+
   function setupGroundDecor(model) {
     let sea = null;
-    const keepOutMeshes = [];
+    const castleMeshes = [];
     model.traverse((object) => {
       if (object.name === 'Sky' || object.name === 'Sky_Sky_0') {
         object.visible = false;
@@ -7910,11 +7925,14 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       if (!object.isMesh) {
         return;
       }
+      if (object.name === 'Sea_Sea_0' || object.name === 'Fortress_Sand_0' || object.name === 'Fortress_Environment_0') {
+        groundMeshes.push(object);
+      }
       if (object.name === 'Sea_Sea_0') {
         sea = object;
       }
-      if (object.name.startsWith('Fortress_Fortress') || object.name.startsWith('Fortress_Environment')) {
-        keepOutMeshes.push(object);
+      if (object.name.startsWith('Fortress_Fortress')) {
+        castleMeshes.push(object);
       }
     });
     if (!sea) {
@@ -7936,20 +7954,33 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     scene.add(model);
     decor.model = model;
     playRadius = seaBox.getSize(new THREE.Vector3()).x * 0.5 * 0.85;
-    const keepOutBox = new THREE.Box3();
-    for (const mesh of keepOutMeshes) {
-      keepOutBox.expandByObject(mesh);
-    }
-    if (!keepOutBox.isEmpty()) {
-      const keepCenter = keepOutBox.getCenter(new THREE.Vector3());
-      const keepSize = keepOutBox.getSize(new THREE.Vector3());
-      groundObstacle = {
-        x: keepCenter.x,
-        z: keepCenter.z,
-        radius: Math.max(keepSize.x, keepSize.z) * 0.5 + 2
+    if (castleMeshes.length) {
+      const castleBox = new THREE.Box3();
+      for (const mesh of castleMeshes) {
+        castleBox.expandByObject(mesh);
+      }
+      const castleCenter = castleBox.getCenter(new THREE.Vector3());
+      const castleSize = castleBox.getSize(new THREE.Vector3());
+      castleObstacle = {
+        x: castleCenter.x,
+        z: castleCenter.z,
+        radius: Math.max(castleSize.x, castleSize.z) * 0.5 + 1
       };
     }
-    player.spawn.set(0, 0, -playRadius * 0.85);
+    let spawnX = 0;
+    let spawnZ = -playRadius * 0.8;
+    for (let i = 0; i < 16; i++) {
+      const angle = (i / 16) * TAU;
+      const x = Math.sin(angle) * playRadius * 0.8;
+      const z = Math.cos(angle) * playRadius * 0.8;
+      const outsideCastle = !castleObstacle || Math.hypot(x - castleObstacle.x, z - castleObstacle.z) > castleObstacle.radius + 2;
+      if (outsideCastle && Math.abs(groundHeightAt(x, z)) < 0.5) {
+        spawnX = x;
+        spawnZ = z;
+        break;
+      }
+    }
+    player.spawn.set(spawnX, groundHeightAt(spawnX, spawnZ), spawnZ);
     player.position.copy(player.spawn);
     decor.loaded = true;
   }
@@ -8037,6 +8068,13 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   function moveEntity(entity, dx, dz) {
+    if (entity === player && player.grounded && groundMeshes.length) {
+      const nextX = entity.position.x + dx;
+      const nextZ = entity.position.z + dz;
+      if (groundHeightAt(nextX, nextZ) - entity.position.y > 0.5) {
+        return;
+      }
+    }
     entity.position.x += dx;
     entity.position.z += dz;
     const distance = Math.hypot(entity.position.x, entity.position.z);
@@ -8044,14 +8082,14 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
       entity.position.x = (entity.position.x / distance) * playRadius;
       entity.position.z = (entity.position.z / distance) * playRadius;
     }
-    if (entity === player && groundObstacle) {
-      const ox = entity.position.x - groundObstacle.x;
-      const oz = entity.position.z - groundObstacle.z;
+    if (entity === player && castleObstacle) {
+      const ox = entity.position.x - castleObstacle.x;
+      const oz = entity.position.z - castleObstacle.z;
       const od = Math.hypot(ox, oz);
-      const minDistance = groundObstacle.radius + entity.radius;
+      const minDistance = castleObstacle.radius + entity.radius;
       if (od < minDistance && od > 0.0001) {
-        entity.position.x = groundObstacle.x + (ox / od) * minDistance;
-        entity.position.z = groundObstacle.z + (oz / od) * minDistance;
+        entity.position.x = castleObstacle.x + (ox / od) * minDistance;
+        entity.position.z = castleObstacle.z + (oz / od) * minDistance;
       }
     }
     for (const box of boxes) {
@@ -8060,14 +8098,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   }
 
   function supportHeightAt(x, z) {
-    let height = 0;
-    for (const box of boxes) {
-      if (Math.abs(x - box.x) <= box.w / 2 + player.radius * 0.35
-        && Math.abs(z - box.z) <= box.d / 2 + player.radius * 0.35) {
-        height = Math.max(height, box.h);
-      }
-    }
-    return height;
+    return groundHeightAt(x, z);
   }
 
   function getMoveInput() {
@@ -8381,6 +8412,12 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     );
     player.model.quaternion.copy(rollQuaternion);
 
+    player.hitbox.position.set(
+      player.position.x + pivotYawed.x * tuck,
+      player.position.y + 0.09,
+      player.position.z + pivotYawed.z * tuck
+    );
+
     if (player.rig) {
       applyPose(player.rig, currentPose);
     } else {
@@ -8406,7 +8443,7 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
   function updateAttackArc() {
     const elapsed = PUNCH_DURATION - player.punchTimer;
     const active = player.punchTimer > 0 && elapsed >= 0.14 && elapsed <= 0.38;
-    if (!active && !showHitboxes) {
+    if (!active) {
       attackArc.visible = false;
       return;
     }
@@ -8430,13 +8467,12 @@ window.MUSHROOM_DATA = {"fbx":"data:application/octet-stream;base64,S2F5ZGFyYSBG
     attackArc.geometry.dispose();
     attackArc.geometry = new THREE.BufferGeometry();
     attackArc.geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-    attackArc.material.opacity = active ? 0.3 : 0.07;
+    attackArc.material.opacity = 0.3;
     attackArc.visible = true;
   }
 
   function updateHitboxes() {
     player.hitbox.visible = showHitboxes;
-    player.hitbox.position.set(player.position.x, player.position.y + 0.09, player.position.z);
     for (const box of boxes) {
       box.helper.visible = showHitboxes;
       if (showHitboxes) {
